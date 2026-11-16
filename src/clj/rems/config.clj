@@ -10,6 +10,7 @@
             [mount.core :refer [defstate]]
             [rems.application.schema :as application-schema]
             [rems.application.events :as events]
+            [rems.event-notification.credentials :as notification-credentials]
             [rems.json :as json])
   (:import [java.io FileNotFoundException]
            [org.joda.time Period]))
@@ -95,6 +96,10 @@
   (assert (contains? (set (:languages config)) (:default-language config))
           (str ":default-language should be one of :languages: "
                (pr-str (select-keys config [:default-language :languages]))))
+  (when (and (some? (:oidc-dpop config))
+             (not (#{:optional :required} (:oidc-dpop config))))
+    (throw (ex-info ":oidc-dpop must be :optional or :required"
+                    {:oidc-dpop (:oidc-dpop config)})))
   (when (:oidc-domain config)
     (log/warn ":oidc-domain is deprecated, prefer :oidc-metadata-url"))
   (when-let [invalid-commands (seq (remove (set application-schema/command-names) (:disable-commands config)))]
@@ -108,12 +113,38 @@
                 ":"
                 (pr-str invalid-events))
       (log/warn "Supported event types:" (pr-str events/event-types))))
+  (when (some #(true? (:send-access-token? %)) (:event-notification-targets config))
+    (notification-credentials/validate-key! (:event-notification-credentials-encryption-key config)))
   (when-let [unrecognized-keys (seq (->> (keys config)
                                          (remove (known-config-keys))
                                          (remove (system-properties-keys)) ; don't complain about system properties
                                          (remove (env-config-keys))))] ; don't complain about environment
     (log/warn "Unrecognized config keys: " (pr-str unrecognized-keys)))
   config)
+
+(deftest test-validate-oidc-dpop-and-notification-token-config
+  (let [base {:languages [:en]
+              :default-language :en
+              :event-notification-targets []}
+        valid-key "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="]
+    (is (= base (validate-config base)))
+    (is (= (assoc base :oidc-dpop :optional)
+           (validate-config (assoc base :oidc-dpop :optional))))
+    (is (= (assoc base :oidc-dpop :required)
+           (validate-config (assoc base :oidc-dpop :required))))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo
+                          #":oidc-dpop must be"
+                          (validate-config (assoc base :oidc-dpop :always)))
+        "invalid DPoP modes are rejected")
+    (is (thrown? clojure.lang.ExceptionInfo
+                 (validate-config (assoc base :event-notification-targets
+                                         [{:send-access-token? true}])))
+        "forwarding requires an encryption key")
+    (is (= (assoc base :event-notification-targets [{:send-access-token? true}]
+                  :event-notification-credentials-encryption-key valid-key)
+           (validate-config (assoc base
+                                   :event-notification-targets [{:send-access-token? true}]
+                                   :event-notification-credentials-encryption-key valid-key))))))
 
 (defstate env :start (-> (load-config :resource "config-defaults.edn"
                                       ;; If the "rems.config" system property is not defined, the :file parameter will

@@ -31,6 +31,7 @@ The `:oidc` authentication method has the following configuration options:
 * `:oidc-domain` – DEPRECATED, prefer `:oidc-metadata-url`. The openid connect configration is fetched from `https://{oidc-domain}/.well-known/openid-configuration`
 * `:oidc-client-id`
 * `:oidc-client-secret`
+* `:oidc-dpop` - use sender-constrained OIDC access tokens with DPoP (RFC 9449). `nil` disables DPoP, `:optional` requests DPoP but accepts a Bearer token if the provider returns one, and `:required` rejects responses that do not contain a DPoP-bound token. The provider must support DPoP.
 * `:oidc-scopes` - which scopes to request, defaults to `"openid profile email"`
 * `:oidc-userid-attributes` – which id-token attributes to use as the
   REMS userid. A sequence of multiple attributes, which are searched in order and the first non-empty one
@@ -58,7 +59,6 @@ The `:oidc` authentication method has the following configuration options:
 
 See details and formats from [config-defaults.edn](https://github.com/CSCfi/rems/blob/master/resources/config-defaults.edn).
 
-
 #### User attributes
 
 By default, REMS reads the following attributes from the OIDC id token:
@@ -76,6 +76,14 @@ the additional user properties of each other.
 ### Development login (`:fake`)
 
 This option should not be used in production. Keep also in mind that anyone with access to the dev/test server using development authentication can login with your fake credentials.
+
+## Event notification access tokens
+
+An event notification target can set `:send-access-token? true` to send the acting user's OIDC access token in the request's `Authorization` header. DPoP-bound tokens use the `DPoP` scheme and a request proof.
+
+Configure `:event-notification-credentials-encryption-key` as a base64-encoded 32-byte key whenever any notification target enables token forwarding. REMS encrypts captured access tokens and their DPoP private keys with AES-GCM before storing them in the outbox. Every REMS replica must use the same key. Do not reuse the value as an OIDC client secret or expose it in logs.
+
+Credentials are captured when the event is queued. Events without an OIDC session, including fake-login, API-key, and system actions, are sent without an `Authorization` header. REMS does not refresh tokens; an access token may expire before an outbox retry is delivered.
 
 ## Entitlements
 

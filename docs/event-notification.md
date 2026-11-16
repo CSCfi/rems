@@ -19,6 +19,18 @@ Event notification failures are logged. You can also inspect the
 
 See `:event-notification-targets` in [config-defaults.edn](../resources/config-defaults.edn).
 
+Set `:send-access-token? true` on an individual target to forward the OIDC access token of the user whose action caused the event:
+
+```clojure
+{:event-notification-credentials-encryption-key "<base64-encoded 32-byte key>"
+ :event-notification-targets [{:url "https://events.example.test/receive"
+                               :send-access-token? true}]}
+```
+
+The token and, for DPoP-bound tokens, its private key are encrypted with AES-GCM in the outbox. The encryption key is required when any target opts in and must be identical across all REMS replicas. Credentials are captured at enqueue time and are not refreshed; if the token expires before delivery, the existing retry policy applies. Events without a logged-in OIDC session are sent without an `Authorization` header. The notification body is unchanged.
+
+For DPoP-bound tokens, REMS sends `Authorization: DPoP <token>` and a fresh DPoP proof bound to the PUT URL and method. A DPoP nonce challenge is retried once.
+
 ## Basics
 
 - To react you must first check the event type to see if it's interesting.

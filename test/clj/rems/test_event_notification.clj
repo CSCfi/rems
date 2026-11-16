@@ -1,7 +1,12 @@
 (ns ^:integration rems.test-event-notification
   (:require [clj-time.core :as time]
+            [clj-http.client]
             [clojure.test :refer :all]
+            [rems.auth.dpop :as dpop]
             [rems.config]
+            [rems.context :as context]
+            [rems.db.outbox]
+            [rems.event-notification.credentials :as credentials]
             [rems.service.command :as command]
             [rems.api.testing :refer [api-fixture api-call]]
             [rems.db.events]
@@ -9,6 +14,7 @@
             [rems.db.test-data-helpers :as test-helpers]
             [rems.event-notification :as event-notification]
             [rems.json :as json]
+            [rems.jwt :as jwt]
             [stub-http.core :as stub]))
 
 (use-fixtures
@@ -288,3 +294,81 @@
         (event-notification/process-outbox!)
         (let [notifications (get-notifications)]
           (is (apply < (mapv :event/id notifications))))))))
+
+(def ^:private test-encryption-key
+  (.encodeToString (java.util.Base64/getEncoder) (byte-array 32)))
+
+(deftest test-queue-encrypts-oidc-credentials
+  (let [queued (atom nil)
+        token "captured-oidc-token"
+        session {:access-token token
+                 :access-token-type "Bearer"}]
+    (with-redefs [rems.config/env (assoc rems.config/env
+                                         :event-notification-credentials-encryption-key test-encryption-key
+                                         :event-notification-targets [{:url "http://notify.test/events"
+                                                                       :send-access-token? true
+                                                                       :send-application? false}])
+                  rems.db.outbox/put! #(reset! queued %)]
+      (binding [context/*request* {:session session}]
+        (event-notification/queue-notifications! [{:event/id 1
+                                                   :event/type :application.event/submitted}]))
+      (let [envelope (get-in @queued [:outbox/event-notification :credentials])]
+        (is (map? envelope))
+        (is (not (re-find (re-pattern token) (pr-str envelope))))
+        (is (= {:access-token token
+                :access-token-type "Bearer"}
+               (credentials/decrypt test-encryption-key envelope)))))))
+
+(deftest test-notification-access-token-headers
+  (with-open [server (stub/start! {"/bearer" {:status 200}
+                                   "/missing" {:status 200}})]
+    (with-redefs [rems.config/env (assoc rems.config/env
+                                         :event-notification-credentials-encryption-key test-encryption-key)]
+      (let [bearer-envelope (credentials/encrypt test-encryption-key
+                                                 {:access-token "bearer-token"
+                                                  :access-token-type "Bearer"})]
+        (is (nil? (#'event-notification/notify! {:url (str (:uri server) "/bearer")
+                                                 :send-access-token? true
+                                                 :headers {"Authorization" "static-secret"}}
+                                                {:value 1}
+                                                bearer-envelope)))
+        (let [request (first (stub/recorded-requests server))]
+          (is (= "Bearer bearer-token" (get-in request [:headers :authorization]))))
+        (is (nil? (#'event-notification/notify! {:url (str (:uri server) "/missing")
+                                                 :send-access-token? true
+                                                 :headers {"Authorization" "static-secret"}}
+                                                {:value 2})))
+        (let [request (second (stub/recorded-requests server))]
+          (is (nil? (get-in request [:headers :authorization]))))))))
+
+(deftest test-notification-dpop-proof-and-nonce-retry
+  (let [{:keys [private-jwk]} (dpop/generate-keypair)
+        envelope (credentials/encrypt test-encryption-key
+                                      {:access-token "dpop-token"
+                                       :access-token-type "DPoP"
+                                       :access-token-dpop-private-jwk private-jwk})
+        requests (atom [])
+        attempt (atom 0)
+        url "https://notify.test/events"]
+    (with-redefs [rems.config/env (assoc rems.config/env
+                                         :event-notification-credentials-encryption-key test-encryption-key)
+                  clj-http.client/put (fn [_url options]
+                                        (swap! requests conj options)
+                                        (if (= 1 (swap! attempt inc))
+                                          {:status 401
+                                           :headers {"DPoP-Nonce" "notification-nonce"
+                                                     "WWW-Authenticate" "DPoP error=\"use_dpop_nonce\""}}
+                                          {:status 200}))]
+      (is (nil? (#'event-notification/notify! {:url url
+                                               :send-access-token? true
+                                               :headers {"Authorization" "static-secret"}}
+                                              {:value 3}
+                                              envelope)))
+      (is (= 2 (count @requests)))
+      (is (= "DPoP dpop-token" (get-in (second @requests) [:headers "Authorization"])))
+      (let [proof (get-in (second @requests) [:headers "DPoP"])
+            claims (second (jwt/show proof))]
+        (is (= "PUT" (:htm claims)))
+        (is (= url (:htu claims)))
+        (is (= "notification-nonce" (:nonce claims)))
+        (is (string? (:ath claims)))))))
