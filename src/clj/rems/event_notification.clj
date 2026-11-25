@@ -38,15 +38,6 @@
                         (str/includes? www-authenticate "use_dpop_nonce"))))
       nonce)))
 
-(defn- remove-authorization-header [headers]
-  (into {}
-        (remove (fn [[header-key _]]
-                  (= "authorization"
-                     (str/lower-case (if (keyword? header-key)
-                                       (name header-key)
-                                       header-key))))
-                headers)))
-
 (defn- put-with-dpop [url options token private-jwk]
   (loop [nonce nil
          retried? false]
@@ -66,16 +57,22 @@
         (recur challenge-nonce true)
         response))))
 
-(defn- oidc-credentials-from-request []
+(defn- oidc-credentials-from-request [event]
   (let [request (when (bound? #'context/*request*) context/*request*)
         session (:session request)
         token (:access-token session)
         token-type (:access-token-type session)
-        private-jwk (:access-token-dpop-private-jwk session)]
-    (when (and token (#{"Bearer" "DPoP"} token-type)
+        private-jwk (:access-token-dpop-private-jwk session)
+        expires-at (:access-token-expires-at session)]
+    (when (and (not (:uses-valid-api-key? request))
+               (= (:event/actor event) (get-in session [:identity :userid]))
+               token
+               (number? expires-at)
+               (#{"Bearer" "DPoP"} token-type)
                (or (= "Bearer" token-type) private-jwk))
       (cond-> {:access-token token
-               :access-token-type token-type}
+               :access-token-type token-type
+               :access-token-expires-at expires-at}
         private-jwk (assoc :access-token-dpop-private-jwk private-jwk)))))
 
 (defn- notify! [target body & [encrypted-credentials]]
@@ -84,43 +81,56 @@
   (try
     (let [url (getx target :url)
           timeout-ms (* 1000 (get target :timeout default-timeout))
-          notification-credentials (when encrypted-credentials
-                                     (credentials/decrypt (:event-notification-credentials-encryption-key rems.config/env)
-                                                          encrypted-credentials))
+          credential-result (when encrypted-credentials
+                              (try
+                                {:credentials (credentials/decrypt encrypted-credentials)}
+                                (catch Exception e
+                                  (log/error "Unable to decrypt event notification credentials" e)
+                                  {:decryption-error e})))
+          notification-credentials (:credentials credential-result)
           token (:access-token notification-credentials)
           token-type (:access-token-type notification-credentials)
           private-jwk (:access-token-dpop-private-jwk notification-credentials)
-          headers (if (:send-access-token? target)
-                    (remove-authorization-header (:headers target))
-                    (:headers target))
+          expires-at (:access-token-expires-at notification-credentials)
           options {:body (json/generate-string body)
                    :throw-exceptions false
                    :content-type :json
-                   :headers headers
+                   :headers (:headers target)
                    :socket-timeout timeout-ms
                    :conn-timeout timeout-ms}
-          response (cond
-                     (and token (= "DPoP" token-type) private-jwk)
-                     (put-with-dpop url options token private-jwk)
+          now (time/now)]
+      (cond
+        (:decryption-error credential-result)
+        {:fatal? true :error "event notification credentials could not be decrypted"}
 
-                     (and token (= "DPoP" token-type))
-                     (throw (ex-info "Missing DPoP key for event notification" {}))
+        (and encrypted-credentials (not (number? expires-at)))
+        {:fatal? true :error "event notification credentials have no token expiry"}
 
-                     (and token (= "Bearer" token-type))
-                     (http/put url (-> options
-                                       (assoc :follow-redirects false)
-                                       (update :headers (fnil assoc {})
-                                               "Authorization" (str "Bearer " token))))
+        (and encrypted-credentials (<= (long expires-at) (.getMillis now)))
+        {:fatal? true :error "event notification access token has expired"}
 
-                     :else
-                     (http/put url options))
-          status (:status response)]
+        (and token (= "DPoP" token-type) (nil? private-jwk))
+        {:fatal? true :error "event notification DPoP credentials have no private key"}
 
-      (if (= 200 status)
-        (log/infof "Sent event notification for event %s -> %s" (select-keys body [:event/id :application/id :event/type :event/time]) status)
-        (do
-          (log/error "Event notification response status" status)
-          (str "failed: " status))))
+        :else
+        (let [response (cond
+                         (and token (= "DPoP" token-type) private-jwk)
+                         (put-with-dpop url options token private-jwk)
+
+                         (and token (= "Bearer" token-type))
+                         (http/put url (-> options
+                                           (assoc :follow-redirects false)
+                                           (update :headers (fnil assoc {})
+                                                   "Authorization" (str "Bearer " token))))
+
+                         :else
+                         (http/put url options))
+              status (:status response)]
+          (if (= 200 status)
+            (log/infof "Sent event notification for event %s -> %s" (select-keys body [:event/id :application/id :event/type :event/time]) status)
+            (do
+              (log/error "Event notification response status" status)
+              (str "failed: " status))))))
 
     (catch Exception e
       (log/error "Event notification failed" e)
@@ -136,27 +146,40 @@
   (let [due-notifications (rems.db.outbox/get-due-entries :event-notification)]
     (log/debug (str "Notifications due: " (count due-notifications)))
     (doseq [entry due-notifications]
-      (if-let [error (notify! (get-in entry [:outbox/event-notification :target])
-                              (get-in entry [:outbox/event-notification :body])
-                              (get-in entry [:outbox/event-notification :credentials]))]
-        (let [entry (rems.db.outbox/attempt-failed! entry error)]
-          (when-not (:outbox/next-attempt entry)
-            (log/warn "all attempts to send event notification id " (:outbox/id entry) "failed")))
-        (rems.db.outbox/attempt-succeeded! (:outbox/id entry))))))
+      (let [result (notify! (get-in entry [:outbox/event-notification :target])
+                            (get-in entry [:outbox/event-notification :body])
+                            (get-in entry [:outbox/event-notification :credentials]))]
+        (cond
+          (:fatal? result)
+          (let [entry (update-in entry [:outbox/event-notification] dissoc :credentials)]
+            (rems.db.outbox/attempt-failed-fatally! entry (:error result))
+            (log/warn "Giving up on event notification id" (:outbox/id entry) (:error result)))
+
+          result
+          (let [entry (rems.db.outbox/attempt-failed! entry result)]
+            (when-not (:outbox/next-attempt entry)
+              (log/warn "all attempts to send event notification id " (:outbox/id entry) "failed")))
+
+          :else
+          (rems.db.outbox/attempt-succeeded! (:outbox/id entry)))))))
 
 (mount/defstate event-notification-poller
   :start (scheduler/start! "event-notification-poller" process-outbox! (.toStandardDuration (time/seconds 10)))
   :stop (scheduler/stop! event-notification-poller))
 
 (defn- add-to-outbox! [target body event-credentials]
-  (rems.db.outbox/put! {:outbox/type :event-notification
-                        :outbox/deadline (time/plus (time/now) (time/days 1)) ;; hardcoded for now
-                        :outbox/event-notification {:target target
-                                                    :body body
-                                                    :credentials (when event-credentials
-                                                                   (credentials/encrypt
-                                                                    (:event-notification-credentials-encryption-key rems.config/env)
-                                                                    event-credentials))}}))
+  (let [deadline (time/plus (time/now) (time/days 1))
+        token-expiration (when-let [expires-at (:access-token-expires-at event-credentials)]
+                           (org.joda.time.DateTime. (long expires-at)))
+        deadline (if (and token-expiration (.isBefore token-expiration deadline))
+                   token-expiration
+                   deadline)]
+    (rems.db.outbox/put! {:outbox/type :event-notification
+                          :outbox/deadline deadline
+                          :outbox/event-notification {:target target
+                                                      :body body
+                                                      :credentials (when event-credentials
+                                                                     (credentials/encrypt event-credentials))}})))
 
 (defn wants? [target event]
   (let [whitelist (:event-types target)]
@@ -183,5 +206,5 @@
                               (when (:send-application? target true)
                                 @application-part))
                   event-credentials (when (:send-access-token? target)
-                                      (oidc-credentials-from-request))]]
+                                (oidc-credentials-from-request event))]]
       (add-to-outbox! target body event-credentials))))

@@ -156,7 +156,7 @@
  ;;   :timeout (optional) - timeout for the PUT in seconds. Defaults to 60s.
  ;;   :headers (optional) - a map of additional HTTP headers to send.
  ;;   :send-application? (optional) - should application be sent in `:event/application` (defaults to true)
- ;;   :send-access-token? (optional) - forward the acting user's OIDC access token in Authorization.
+ ;;   :send-access-token? (optional, defaults to false) - forward the acting user's OIDC access token in Authorization.
  ;;
  ;; See also: docs/event-notification.md
  ;;
@@ -173,8 +173,6 @@
  ;;                               :headers {"Authorization" "abc123"
  ;;                                         "X-Header" "value"}}]
  :event-notification-targets []
- ;; Base64-encoded 32-byte AES key for encrypted access-token credentials in the event outbox.
- :event-notification-credentials-encryption-key nil
 
  ;; Which database column to show as the application id.
  ;; Options: :id, :external-id, :generated-and-assigned-external-id

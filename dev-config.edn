@@ -20,11 +20,10 @@
  :authentication :oidc
  :oidc-metadata-url "http://localhost:8080/realms/rems-test/.well-known/openid-configuration"
  :oidc-client-id "rems-test"
- :oidc-client-secret "Kze1tasvznYWT76PIqQxYPgxfl1UcO8X37bgWGsT0iik9hFAjkMasc0tin6jJNmEuN4XZPIlmyxnAguE3YBgS7"
+ :oidc-client-secret "a9Ig54el6WAmqERBAdJcivTb5F1MDg6bbITU9csdmnEZOdX8X45YcgnCNSXzH3MZWVop5s1TCZWtszcNJ1vfEY"
  :oidc-dpop :required
  :oidc-use-state :csrf-token
 ;; DPoP Event testing
- :event-notification-credentials-encryption-key "I+VQk7+io6O+q2+40cMot0pCar34j1mEpct/ymYs4Gc="
  :event-notification-targets
  [{:url "http://localhost:9000/events"
    :send-access-token? true}]

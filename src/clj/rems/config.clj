@@ -1,6 +1,7 @@
 (ns rems.config
   (:require [clj-http.client :as http]
             [clojure.java.io :as io]
+            [clojure.string :as str]
             [clojure.test :refer :all]
             [clojure.tools.logging :as log]
             [cprop.core]
@@ -10,7 +11,6 @@
             [mount.core :refer [defstate]]
             [rems.application.schema :as application-schema]
             [rems.application.events :as events]
-            [rems.event-notification.credentials :as notification-credentials]
             [rems.json :as json])
   (:import [java.io FileNotFoundException]
            [org.joda.time Period]))
@@ -72,6 +72,14 @@
       (assert (.exists scanner) (str "Malware scanner path was set, but no file was found at: " path))
       (assert (.canExecute scanner) "Malware scanner cannot be executed by REMS"))))
 
+(defn- has-authorization-header? [headers]
+  (some (fn [header-name]
+          (= "authorization"
+             (str/lower-case (if (keyword? header-name)
+                               (name header-name)
+                               (str header-name)))))
+        (keys headers)))
+
 (deftest test-malware-scanner-validation
   (testing "validation passes if malware scanner path is nil"
     (validate-malware-scanner {:scanner-path nil}))
@@ -107,14 +115,16 @@
     (log/warn "Supported-values:" (pr-str application-schema/command-names)))
   (validate-malware-scanner (:malware-scanning config))
   (doseq [target (:event-notification-targets config)]
+    (when (and (true? (:send-access-token? target))
+               (has-authorization-header? (:headers target)))
+      (throw (ex-info "Event notification target cannot combine :send-access-token? with an Authorization header"
+                      {})))
     (when-let [invalid-events (seq (remove (set events/event-types) (:event-types target)))]
       (log/warn "Unrecognized event types in event notification target"
                 (pr-str target)
                 ":"
                 (pr-str invalid-events))
       (log/warn "Supported event types:" (pr-str events/event-types))))
-  (when (some #(true? (:send-access-token? %)) (:event-notification-targets config))
-    (notification-credentials/validate-key! (:event-notification-credentials-encryption-key config)))
   (when-let [unrecognized-keys (seq (->> (keys config)
                                          (remove (known-config-keys))
                                          (remove (system-properties-keys)) ; don't complain about system properties
@@ -125,8 +135,7 @@
 (deftest test-validate-oidc-dpop-and-notification-token-config
   (let [base {:languages [:en]
               :default-language :en
-              :event-notification-targets []}
-        valid-key "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="]
+              :event-notification-targets []}]
     (is (= base (validate-config base)))
     (is (= (assoc base :oidc-dpop :optional)
            (validate-config (assoc base :oidc-dpop :optional))))
@@ -136,15 +145,20 @@
                           #":oidc-dpop must be"
                           (validate-config (assoc base :oidc-dpop :always)))
         "invalid DPoP modes are rejected")
+    (is (= (assoc base :event-notification-targets [{:send-access-token? true}])
+           (validate-config (assoc base :event-notification-targets [{:send-access-token? true}])))
+        "forwarding uses an ephemeral in-memory encryption key")
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo
+                          #"cannot combine :send-access-token\?"
+                          (validate-config
+                           (assoc base :event-notification-targets
+                                  [{:send-access-token? true :headers {"aUtHoRiZaTiOn" "configured"}}])))
+        "an Authorization header conflicts with token forwarding")
     (is (thrown? clojure.lang.ExceptionInfo
-                 (validate-config (assoc base :event-notification-targets
-                                         [{:send-access-token? true}])))
-        "forwarding requires an encryption key")
-    (is (= (assoc base :event-notification-targets [{:send-access-token? true}]
-                  :event-notification-credentials-encryption-key valid-key)
-           (validate-config (assoc base
-                                   :event-notification-targets [{:send-access-token? true}]
-                                   :event-notification-credentials-encryption-key valid-key))))))
+                 (validate-config
+                  (assoc base :event-notification-targets
+                         [{:send-access-token? true :headers {:Authorization "configured"}}])))
+        "keyword Authorization header keys also conflict")))
 
 (defstate env :start (-> (load-config :resource "config-defaults.edn"
                                       ;; If the "rems.config" system property is not defined, the :file parameter will

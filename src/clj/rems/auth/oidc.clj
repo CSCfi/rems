@@ -111,6 +111,21 @@
     nil "Bearer"
     (throw (ex-info "Unsupported OIDC access token type" {}))))
 
+(defn- access-token-expires-at [response access-token now]
+  (if-some [expires-in (:expires_in response)]
+    (let [expires-in (if (number? expires-in)
+                       (long expires-in)
+                       (Long/parseLong (str expires-in)))]
+      (.toEpochMilli (.plusSeconds ^Instant now expires-in)))
+    (when (and (string? access-token)
+               (= 3 (count (str/split access-token #"\."))))
+      (try
+        (when-let [expires-at (-> (jwt/show access-token) second :exp)]
+          (* 1000 (long expires-at)))
+        (catch Exception e
+          (log/warn "Could not read expiration from OIDC access token" e)
+          nil)))))
+
 (defn logout-url []
   "/oidc-logout")
 
@@ -245,6 +260,8 @@
                 response (token-endpoint-response code (when (oidc-dpop-enabled?) dpop-private-jwk))
                 access-token (:access_token response)
                 access-token-type (response-token-type response)
+                now (Instant/now)
+                access-token-expires-at (access-token-expires-at response access-token now)
                 _ (when (and (= :required (:oidc-dpop env))
                              (not= "DPoP" access-token-type))
                     (throw (ex-info "OIDC provider did not return a DPoP-bound token" {})))
@@ -253,7 +270,6 @@
                 id-token (:id_token response)
                 issuer (:issuer oidc-configuration)
                 audience (getx env :oidc-client-id)
-                now (Instant/now)
                 ;; id-data has keys:
                 ;; sub – unique ID
                 ;; name - non-unique name
@@ -282,7 +298,11 @@
                                    :identity user))
                 session (cond-> session
                           (= "DPoP" access-token-type)
-                          (assoc :access-token-dpop-private-jwk dpop-private-jwk))]
+                          (assoc :access-token-dpop-private-jwk dpop-private-jwk)
+                          access-token-expires-at
+                          (assoc :access-token-expires-at access-token-expires-at)
+                          (nil? access-token-expires-at)
+                          (dissoc :access-token-expires-at))]
 
             (when (:log-authentication-details env)
               (log/info "logged in" user-data user))
@@ -339,6 +359,7 @@
                             :identity
                             :access-token
                             :access-token-type
+                            :access-token-expires-at
                             :access-token-dpop-private-jwk
                             :oidc-dpop-login-private-jwk))))
 

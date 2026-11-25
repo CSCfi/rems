@@ -1,5 +1,7 @@
 (ns ^:integration rems.test-event-notification
-  (:require [clj-time.core :as time]
+  (:require [buddy.core.nonce :as nonce]
+            [buddy.sign.jwe :as jwe]
+            [clj-time.core :as time]
             [clj-http.client]
             [clojure.test :refer :all]
             [rems.auth.dpop :as dpop]
@@ -295,64 +297,85 @@
         (let [notifications (get-notifications)]
           (is (apply < (mapv :event/id notifications))))))))
 
-(def ^:private test-encryption-key
-  (.encodeToString (java.util.Base64/getEncoder) (byte-array 32)))
-
 (deftest test-queue-encrypts-oidc-credentials
   (let [queued (atom nil)
         token "captured-oidc-token"
         session {:access-token token
-                 :access-token-type "Bearer"}]
+                 :access-token-type "Bearer"
+                 :access-token-expires-at (+ (System/currentTimeMillis) 3600000)
+                 :identity {:userid "alice"}}]
     (with-redefs [rems.config/env (assoc rems.config/env
-                                         :event-notification-credentials-encryption-key test-encryption-key
                                          :event-notification-targets [{:url "http://notify.test/events"
                                                                        :send-access-token? true
                                                                        :send-application? false}])
                   rems.db.outbox/put! #(reset! queued %)]
       (binding [context/*request* {:session session}]
         (event-notification/queue-notifications! [{:event/id 1
+                                                   :event/actor "alice"
                                                    :event/type :application.event/submitted}]))
       (let [envelope (get-in @queued [:outbox/event-notification :credentials])]
-        (is (map? envelope))
-        (is (not (re-find (re-pattern token) (pr-str envelope))))
+        (is (string? envelope))
+        (is (not (re-find (re-pattern token) envelope)))
         (is (= {:access-token token
-                :access-token-type "Bearer"}
-               (credentials/decrypt test-encryption-key envelope)))))))
+                :access-token-type "Bearer"
+                :access-token-expires-at (:access-token-expires-at session)}
+               (credentials/decrypt envelope)))
+        (is (= (:access-token-expires-at session)
+               (.getMillis (get-in @queued [:outbox/deadline]))))))))
+
+(deftest test-queue-only-forwards-token-for-logged-in-actor
+  (let [queued (atom [])
+        session {:access-token "captured-oidc-token"
+                 :access-token-type "Bearer"
+                 :access-token-expires-at (+ (System/currentTimeMillis) 3600000)
+                 :identity {:userid "alice"}}
+        target {:url "http://notify.test/events"
+                :send-access-token? true
+                :send-application? false}
+        events [{:event/id 1 :event/actor "alice" :event/type :application.event/submitted}
+                {:event/id 2 :event/actor "bot" :event/type :application.event/approved}]]
+    (with-redefs [rems.config/env (assoc rems.config/env :event-notification-targets [target])
+                  rems.db.outbox/put! #(swap! queued conj %)]
+      (binding [context/*request* {:session session}]
+        (event-notification/queue-notifications! events))
+      (is (some? (get-in (first @queued) [:outbox/event-notification :credentials])))
+      (is (nil? (get-in (second @queued) [:outbox/event-notification :credentials])))
+      (reset! queued [])
+      (binding [context/*request* {:session session :uses-valid-api-key? true}]
+        (event-notification/queue-notifications! [(first events)]))
+      (is (nil? (get-in (first @queued) [:outbox/event-notification :credentials])))
+      (reset! queued [])
+      (event-notification/queue-notifications! [(first events)])
+      (is (nil? (get-in (first @queued) [:outbox/event-notification :credentials]))))))
 
 (deftest test-notification-access-token-headers
   (with-open [server (stub/start! {"/bearer" {:status 200}
                                    "/missing" {:status 200}})]
-    (with-redefs [rems.config/env (assoc rems.config/env
-                                         :event-notification-credentials-encryption-key test-encryption-key)]
-      (let [bearer-envelope (credentials/encrypt test-encryption-key
-                                                 {:access-token "bearer-token"
-                                                  :access-token-type "Bearer"})]
+    (let [bearer-envelope (credentials/encrypt {:access-token "bearer-token"
+                                                :access-token-type "Bearer"
+                                                :access-token-expires-at (+ (System/currentTimeMillis) 3600000)})]
         (is (nil? (#'event-notification/notify! {:url (str (:uri server) "/bearer")
-                                                 :send-access-token? true
-                                                 :headers {"Authorization" "static-secret"}}
+                                                 :send-access-token? true}
                                                 {:value 1}
                                                 bearer-envelope)))
         (let [request (first (stub/recorded-requests server))]
           (is (= "Bearer bearer-token" (get-in request [:headers :authorization]))))
         (is (nil? (#'event-notification/notify! {:url (str (:uri server) "/missing")
-                                                 :send-access-token? true
-                                                 :headers {"Authorization" "static-secret"}}
+                                                 :send-access-token? true}
                                                 {:value 2})))
         (let [request (second (stub/recorded-requests server))]
-          (is (nil? (get-in request [:headers :authorization]))))))))
+          (is (nil? (get-in request [:headers :authorization])))))))
 
 (deftest test-notification-dpop-proof-and-nonce-retry
   (let [{:keys [private-jwk]} (dpop/generate-keypair)
-        envelope (credentials/encrypt test-encryption-key
-                                      {:access-token "dpop-token"
+        envelope (credentials/encrypt {:access-token "dpop-token"
                                        :access-token-type "DPoP"
+                                       :access-token-expires-at (+ (System/currentTimeMillis) 3600000)
                                        :access-token-dpop-private-jwk private-jwk})
         requests (atom [])
         attempt (atom 0)
         url "https://notify.test/events"]
-    (with-redefs [rems.config/env (assoc rems.config/env
-                                         :event-notification-credentials-encryption-key test-encryption-key)
-                  clj-http.client/put (fn [_url options]
+    (with-redefs [clj-http.client/put (fn [_url options]
                                         (swap! requests conj options)
                                         (if (= 1 (swap! attempt inc))
                                           {:status 401
@@ -360,8 +383,7 @@
                                                      "WWW-Authenticate" "DPoP error=\"use_dpop_nonce\""}}
                                           {:status 200}))]
       (is (nil? (#'event-notification/notify! {:url url
-                                               :send-access-token? true
-                                               :headers {"Authorization" "static-secret"}}
+                                               :send-access-token? true}
                                               {:value 3}
                                               envelope)))
       (is (= 2 (count @requests)))
@@ -372,3 +394,37 @@
         (is (= url (:htu claims)))
         (is (= "notification-nonce" (:nonce claims)))
         (is (string? (:ath claims)))))))
+
+(deftest test-expired-or-unreadable-token-fails-fatally-and-is-removed
+  (let [now (System/currentTimeMillis)
+        entries [{:outbox/id 1
+                 :outbox/event-notification {:target {:url "http://notify.test/events"}
+                                             :body {:event/id 1}
+                                             :credentials (jwe/encrypt
+                                                           (json/generate-string
+                                                            {:access-token "old-process-token"
+                                                             :access-token-type "Bearer"
+                                                             :access-token-expires-at (+ now 3600000)})
+                                                           (nonce/random-bytes 32)
+                                                           {:alg :dir :enc :a256gcm})}}
+                {:outbox/id 2
+                 :outbox/event-notification {:target {:url "http://notify.test/events"}
+                                             :body {:event/id 2}
+                                             :credentials (credentials/encrypt
+                                                           {:access-token "expired-token"
+                                                            :access-token-type "Bearer"
+                                                            :access-token-expires-at (- now 1000)})}}]
+        failed (atom [])]
+    (with-redefs [rems.config/env {}
+                 rems.db.outbox/get-due-entries (constantly entries)
+                 rems.db.outbox/attempt-failed-fatally! (fn [entry error]
+                                                          (swap! failed conj [entry error])
+                                                          entry)
+                 rems.db.outbox/attempt-failed! (fn [& _]
+                                                  (is false "fatal credential errors must not be retried"))
+                 rems.db.outbox/attempt-succeeded! (fn [& _]
+                                                     (is false "fatal credential errors must not succeed"))]
+      (event-notification/process-outbox!))
+    (is (= 2 (count @failed)))
+    (is (every? (comp nil? #(get-in % [:outbox/event-notification :credentials]) first) @failed))
+    (is (every? string? (map second @failed)))))

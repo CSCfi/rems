@@ -22,12 +22,15 @@ See `:event-notification-targets` in [config-defaults.edn](../resources/config-d
 Set `:send-access-token? true` on an individual target to forward the OIDC access token of the user whose action caused the event:
 
 ```clojure
-{:event-notification-credentials-encryption-key "<base64-encoded 32-byte key>"
- :event-notification-targets [{:url "https://events.example.test/receive"
+{:event-notification-targets [{:url "https://events.example.test/receive"
                                :send-access-token? true}]}
 ```
 
-The token and, for DPoP-bound tokens, its private key are encrypted with AES-GCM in the outbox. The encryption key is required when any target opts in and must be identical across all REMS replicas. Credentials are captured at enqueue time and are not refreshed; if the token expires before delivery, the existing retry policy applies. Events without a logged-in OIDC session are sent without an `Authorization` header. The notification body is unchanged.
+The option defaults to false. When enabled, REMS captures the logged-in user's OIDC token only for events whose `event/actor` matches that user. API-key requests, scheduled jobs and events performed by bots are sent without the token. Credentials are captured when the notification is queued and are not refreshed. Tokens without a known expiry are not forwarded.
+
+The token and, for DPoP-bound tokens, its private key are stored in the outbox as JWE using `alg: dir` and `enc: A256GCM`. The encryption key is generated in REMS process memory and is not shared or persisted. Outbox entries with credentials therefore cannot be decrypted after a REMS restart; those notifications fail permanently and their credentials are removed from the outbox. The retry deadline is capped at the access token's expiry, and an expired token likewise causes a permanent failure with its credentials removed.
+
+Do not configure an `Authorization` header on a target that enables `:send-access-token?`; configuration validation rejects that combination. The notification body is unchanged.
 
 For DPoP-bound tokens, REMS sends `Authorization: DPoP <token>` and a fresh DPoP proof bound to the PUT URL and method. A DPoP nonce challenge is retried once.
 

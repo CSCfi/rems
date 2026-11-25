@@ -1,27 +1,29 @@
 (ns rems.event-notification.test-credentials
-  (:require [clojure.test :refer [deftest is testing]]
-            [rems.event-notification.credentials :as credentials])
-  (:import [java.util Base64]))
-
-(def ^:private test-key
-  (.encodeToString (Base64/getEncoder) (byte-array 32)))
+  (:require [buddy.core.nonce :as nonce]
+            [buddy.sign.jwe :as jwe]
+            [clojure.string :as str]
+            [clojure.test :refer [deftest is testing]]
+            [rems.event-notification.credentials :as credentials]))
 
 (deftest test-encrypt-decrypt
   (let [value {:access-token "test-token"
                :access-token-type "DPoP"
                :private-jwk {:d "private-material"}}
-        envelope (credentials/encrypt test-key value)]
-    (is (= 1 (:version envelope)))
-    (is (not (re-find #"test-token|private-material" (pr-str envelope))))
-    (is (= value (credentials/decrypt test-key envelope)))
+        envelope (credentials/encrypt value)]
+    (is (= :dir (:alg (jwe/decode-header envelope))))
+    (is (= :a256gcm (:enc (jwe/decode-header envelope))))
+    (is (not (re-find #"test-token|private-material" envelope)))
+    (is (= value (credentials/decrypt envelope)))
     (testing "ciphertext tampering is rejected"
-      (let [tampered (update envelope :ciphertext
-                             #(str (if (= \A (first %)) "B" "A") (subs % 1)))]
-        (is (thrown? Exception (credentials/decrypt test-key tampered)))))))
+      (let [parts (str/split envelope #"\." -1)
+            ciphertext (nth parts 3)
+            tampered (str/join "." (assoc (vec parts) 3
+                                          (str (if (= \A (first ciphertext)) "B" "A")
+                                               (subs ciphertext 1))))]
+        (is (thrown? Exception (credentials/decrypt tampered)))))))
 
-(deftest test-key-validation
-  (is (credentials/validate-key! test-key))
-  (is (thrown? clojure.lang.ExceptionInfo
-               (credentials/validate-key! "not-base64")))
-  (is (thrown? clojure.lang.ExceptionInfo
-               (credentials/validate-key! (.encodeToString (Base64/getEncoder) (byte-array 16))))))
+(deftest test-ciphertext-from-another-process-cannot-be-decrypted
+  (let [other-process-envelope (jwe/encrypt "{\"access-token\":\"test-token\"}"
+                                            (nonce/random-bytes 32)
+                                            {:alg :dir :enc :a256gcm})]
+    (is (thrown? Exception (credentials/decrypt other-process-envelope)))))

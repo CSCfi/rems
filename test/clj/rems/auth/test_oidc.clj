@@ -215,6 +215,7 @@
                        :config {:oidc-dpop :required}
                        :token-response {:access_token "special.access-token"
                                         :id_token "special.id-token"
+                                        :expires_in 3600
                                         :token_type "DPoP"}}
     (fn []
       (let [login (oidc/oidc-login {})
@@ -223,6 +224,9 @@
                                           :session (:session login)})]
         (is (re-find #"&dpop_jkt=[A-Za-z0-9_-]+" (get-in login [:headers "Location"])))
         (is (= "DPoP" (get-in response [:session :access-token-type])))
+        (is (number? (get-in response [:session :access-token-expires-at])))
+        (is (> (get-in response [:session :access-token-expires-at])
+               (System/currentTimeMillis)))
         (is (= key (get-in response [:session :access-token-dpop-private-jwk])))))))
 
 (deftest test-dpop-required-rejects-bearer
