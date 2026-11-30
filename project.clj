@@ -46,8 +46,8 @@
                  [nano-id "1.1.0"]
                  [ns-tracker "1.0.0"]
                  [nubank/matcher-combinators "3.11.0"]
-                 [org.apache.lucene/lucene-core "10.6.0"] ; Next major release 10.4.x available but multiple tests throw a java.lang.IllegalArgumentException: No matching method doc found taking 1 args for class org.apache.lucene.search.IndexSearcher 
-                 [org.apache.lucene/lucene-queryparser "10.6.0"] ;... java.lang.IllegalArgumentException: No matching method doc ...
+                 [org.apache.lucene/lucene-core "10.6.0"]
+                 [org.apache.lucene/lucene-queryparser "10.6.0"]
                  [org.babashka/sci "0.15.59"]
                  [org.clojure/clojure "1.12.6"]
                  [org.clojure/core.cache "1.2.999"]
