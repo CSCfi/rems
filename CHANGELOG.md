@@ -6,9 +6,10 @@ have notable changes.
 
 ## Unreleased
 
-Changes since v2.41
-### Changes
+Changes since v2.42
 - The Java EE/JNDI datasource configuration is no longer supported. Configure `:database-url` for both the REMS server and the `migrate` command before upgrading if you currently use JNDI. See [docs/installing-upgrading.md](docs/installing-upgrading.md).
+
+## v2.42 "Baana" 2026-12-01
 
 ### Additions
 - Reinstated all changes of v2.40: catalogue item hierarchy, new field in search index etc.
@@ -18,6 +19,7 @@ Changes since v2.41
   - [docs/rems-layers.svg](docs/rems-layers.svg)
   - [docs/rems-layers.png](docs/rems-layers.png)
   - [docs/rems-layers.dot](docs/rems-layers.dot)
+- Language names in the language selector added to extra translations (#3522)
 
 ### Fixes
 - Fixed the catalogue page performance degradation (#3499)
