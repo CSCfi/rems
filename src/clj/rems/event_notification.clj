@@ -186,6 +186,12 @@
     (or (empty? whitelist)
         (some? (some #{(:event/type event)} whitelist)))))
 
+(defn- wants-access-token? [target event]
+  (if (contains? target :access-token-event-types)
+    (some? (some #{(:event/type event)} (:access-token-event-types target)))
+    (and (:send-access-token? target)
+         (wants? target event))))
+
 (deftest test-wants?
   (let [target {:url "whatever" :event-types [:application.event/submitted :application.event/approved]}]
     (is (false? (wants? target {:event/type :application.event/created})))
@@ -205,6 +211,6 @@
             :let [body (merge event
                               (when (:send-application? target true)
                                 @application-part))
-                  event-credentials (when (:send-access-token? target)
-                                (oidc-credentials-from-request event))]]
+                  event-credentials (when (wants-access-token? target event)
+                                      (oidc-credentials-from-request event))]]
       (add-to-outbox! target body event-credentials))))

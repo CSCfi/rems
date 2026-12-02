@@ -115,16 +115,24 @@
     (log/warn "Supported-values:" (pr-str application-schema/command-names)))
   (validate-malware-scanner (:malware-scanning config))
   (doseq [target (:event-notification-targets config)]
-    (when (and (true? (:send-access-token? target))
+    (when-not (map? target)
+      (throw (ex-info ":event-notification-targets entries must be maps"
+                      {:target target})))
+    (when (and (or (seq (:access-token-event-types target))
+                   (and (not (contains? target :access-token-event-types))
+                        (true? (:send-access-token? target))))
                (has-authorization-header? (:headers target)))
-      (throw (ex-info "Event notification target cannot combine :send-access-token? with an Authorization header"
+      (throw (ex-info "Event notification target cannot combine access token forwarding with an Authorization header"
                       {})))
-    (when-let [invalid-events (seq (remove (set events/event-types) (:event-types target)))]
-      (log/warn "Unrecognized event types in event notification target"
-                (pr-str target)
-                ":"
-                (pr-str invalid-events))
-      (log/warn "Supported event types:" (pr-str events/event-types))))
+    (doseq [[key event-types] [[:event-types (:event-types target)]
+                               [:access-token-event-types (:access-token-event-types target)]]]
+      (when-let [invalid-events (seq (remove (set events/event-types) event-types))]
+        (log/warn "Unrecognized event types in event notification target"
+                  (pr-str key)
+                  (pr-str target)
+                  ":"
+                  (pr-str invalid-events))
+        (log/warn "Supported event types:" (pr-str events/event-types)))))
   (when-let [unrecognized-keys (seq (->> (keys config)
                                          (remove (known-config-keys))
                                          (remove (system-properties-keys)) ; don't complain about system properties
@@ -148,12 +156,30 @@
     (is (= (assoc base :event-notification-targets [{:send-access-token? true}])
            (validate-config (assoc base :event-notification-targets [{:send-access-token? true}])))
         "forwarding uses an ephemeral in-memory encryption key")
+    (is (= (assoc base :event-notification-targets
+                  [{:access-token-event-types [:application.event/submitted]}])
+           (validate-config
+            (assoc base :event-notification-targets
+                   [{:access-token-event-types [:application.event/submitted]}])))
+        "event types can be selected independently for access token forwarding")
     (is (thrown-with-msg? clojure.lang.ExceptionInfo
-                          #"cannot combine :send-access-token\?"
+                          #"entries must be maps"
+                          (validate-config
+                           (assoc base :event-notification-targets [:event-types])))
+        "notification targets must be maps")
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo
+                          #"cannot combine access token forwarding"
                           (validate-config
                            (assoc base :event-notification-targets
                                   [{:send-access-token? true :headers {"aUtHoRiZaTiOn" "configured"}}])))
         "an Authorization header conflicts with token forwarding")
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo
+                          #"cannot combine access token forwarding"
+                          (validate-config
+                           (assoc base :event-notification-targets
+                                  [{:access-token-event-types [:application.event/submitted]
+                                    :headers {"Authorization" "configured"}}])))
+        "an Authorization header conflicts with selected access token forwarding")
     (is (thrown? clojure.lang.ExceptionInfo
                  (validate-config
                   (assoc base :event-notification-targets

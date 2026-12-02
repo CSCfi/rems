@@ -153,10 +153,13 @@
  ;; URLs to notify about new events. An array of targets. Targets can have keys:
  ;;   :url (mandatory) - the url to send HTTP PUT requests to
  ;;   :event-types (optional) - an array of event types to send. A missing value means "send everything".
+ ;;   :access-token-event-types (optional) - an array of event types to send with the user's OIDC access token.
+ ;;      A missing or empty value means no token is sent. Independent of :event-types.
  ;;   :timeout (optional) - timeout for the PUT in seconds. Defaults to 60s.
  ;;   :headers (optional) - a map of additional HTTP headers to send.
  ;;   :send-application? (optional) - should application be sent in `:event/application` (defaults to true)
- ;;   :send-access-token? (optional, defaults to false) - forward the acting user's OIDC access token in Authorization.
+ ;;   :send-access-token? (optional, deprecated) - forward the acting user's OIDC access token for all events sent
+ ;;      to this target. Ignored when :access-token-event-types is present.
  ;;
  ;; See also: docs/event-notification.md
  ;;

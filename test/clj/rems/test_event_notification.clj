@@ -348,6 +348,27 @@
       (event-notification/queue-notifications! [(first events)])
       (is (nil? (get-in (first @queued) [:outbox/event-notification :credentials]))))))
 
+(deftest test-access-token-event-types-are-independent-of-notification-event-types
+  (let [queued (atom [])
+        session {:access-token "captured-oidc-token"
+                 :access-token-type "Bearer"
+                 :access-token-expires-at (+ (System/currentTimeMillis) 3600000)
+                 :identity {:userid "alice"}}
+        target {:url "http://notify.test/events"
+                :event-types [:application.event/created :application.event/submitted]
+                :access-token-event-types [:application.event/submitted]
+                :send-access-token? true
+                :send-application? false}
+        events [{:event/id 1 :event/actor "alice" :event/type :application.event/created}
+                {:event/id 2 :event/actor "alice" :event/type :application.event/submitted}]]
+    (with-redefs [rems.config/env (assoc rems.config/env :event-notification-targets [target])
+                  rems.db.outbox/put! #(swap! queued conj %)]
+      (binding [context/*request* {:session session}]
+        (event-notification/queue-notifications! events))
+      (is (= 2 (count @queued)))
+      (is (nil? (get-in (first @queued) [:outbox/event-notification :credentials])))
+      (is (some? (get-in (second @queued) [:outbox/event-notification :credentials]))))))
+
 (deftest test-notification-access-token-headers
   (with-open [server (stub/start! {"/bearer" {:status 200}
                                    "/missing" {:status 200}})]
