@@ -8,6 +8,9 @@ have notable changes.
 
 Changes since v2.42
 
+### Additions
+- Optional `:application-intro` config to customize the intro text on the application page, either one text for all applications or per resource, with named intros shared by several resources and a default for the rest. Falls back to the `:t.applications/intro` translation. See `config-defaults.edn`.
+
 ## v2.42 "Baana" 2026-12-01
 
 ### Additions
