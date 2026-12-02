@@ -4,7 +4,8 @@
             [medley.core :refer [remove-vals]]
             [rems.db.users :as users]
             [rems.common.util :refer [getx getx-in]]
-            [rems.db.applications :as applications]))
+            [rems.db.applications :as applications])
+  (:import [java.util.concurrent ArrayBlockingQueue TimeUnit]))
 
 (def subscribers-a (atom {}))
 
@@ -28,7 +29,7 @@
     (let [subscribers @subscribers-a]
       (doseq [[_client-id client-state] (get-in subscribers [:clients])
               :when (= (:application-id client-state) application-id)
-              :let [q (:queue client-state)]
+              :let [^ArrayBlockingQueue q (:queue client-state)]
               :when q]
 
         ;; we only offer a value so that we don't block
@@ -65,13 +66,14 @@
   ;; fetch existing client data
   (let [existing-client-state (get-in @subscribers-a [:clients client-id])
         queue-capacity 10 ; allow some values to queue up but not much
-        queue (if existing-client-state
-                (do (assert (= user-id (getx-in existing-client-state [:user :userid]))) ; don't let other users in even with right client-id
-                    (getx existing-client-state :queue))
+        ^ArrayBlockingQueue queue
+        (if existing-client-state
+          (do (assert (= user-id (getx-in existing-client-state [:user :userid]))) ; don't let other users in even with right client-id
+              (getx existing-client-state :queue))
 
-                ;; no existing state, a new subscription
-                ;; the first poll creates the queue
-                (new java.util.concurrent.ArrayBlockingQueue queue-capacity))]
+          ;; no existing state, a new subscription
+          ;; the first poll creates the queue
+          (new ArrayBlockingQueue queue-capacity))]
 
     ;; refresh server state about client
     (swap! subscribers-a
@@ -97,7 +99,7 @@
      ;; command data
      (if existing-client-state ; NB: this means the first request returns immediately
 
-       (when-some [message (.poll queue 15 java.util.concurrent.TimeUnit/SECONDS)]
+       (when-some [message (.poll queue 15 TimeUnit/SECONDS)]
 
          ;; subscribed application has been updated
          (when (:application-update message)
