@@ -11,6 +11,7 @@
             [rems.handler :refer :all]
             [rems.locales]
             [rems.middleware]
+            [rems.service.test-data :as test-data]
             [ring.mock.request :refer :all]
             [rems.json :as json]))
 
@@ -38,6 +39,13 @@
                   rollback-db-fixture
                   handler-fixture
                   search-index-fixture]))
+
+(def api-and-users-fixture
+  (join-fixtures [api-fixture
+                  (fn [f]
+                    (test-data/create-test-api-key!)
+                    (test-data/create-test-users-and-roles!)
+                    (f))]))
 
 (defn authenticate [request api-key user-id]
   (cond-> request
