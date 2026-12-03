@@ -25,7 +25,7 @@
     nil))
 
 (defn- oidc-dpop-enabled? []
-  (#{:optional :required} (:oidc-dpop env)))
+  (= :oidc+dpop (:authentication env)))
 
 (defn login-url [{:keys [oidc-csrf-token dpop-jkt]}]
   (str (:authorization_endpoint oidc-configuration)
@@ -254,15 +254,16 @@
 
           :else
           (let [_ (maybe-check-csrf-token request)
-                dpop-private-jwk (get-in request [:session :oidc-dpop-login-private-jwk])
-                _ (when (and (oidc-dpop-enabled?) (nil? dpop-private-jwk))
-                    (throw (ex-info "Missing OIDC DPoP login key" {})))
+                dpop-keypair (when (oidc-dpop-enabled?)
+                               (dpop/keypair (:oidc-dpop-private-jwk env)
+                                             (:oidc-dpop-public-jwk env)))
+                dpop-private-jwk (:private-jwk dpop-keypair)
                 response (token-endpoint-response code (when (oidc-dpop-enabled?) dpop-private-jwk))
                 access-token (:access_token response)
                 access-token-type (response-token-type response)
                 now (Instant/now)
                 access-token-expires-at (access-token-expires-at response access-token now)
-                _ (when (and (= :required (:oidc-dpop env))
+                _ (when (and (oidc-dpop-enabled?)
                              (not= "DPoP" access-token-type))
                     (throw (ex-info "OIDC provider did not return a DPoP-bound token" {})))
                 _ (when (and (= "DPoP" access-token-type) (nil? dpop-private-jwk))
@@ -332,13 +333,12 @@
 
 (defn oidc-login [_request]
   (let [oidc-csrf-token (maybe-create-oidc-csrf-token)
-        dpop-keypair (when (oidc-dpop-enabled?) (dpop/generate-keypair))
-        response (-> (redirect (login-url {:oidc-csrf-token oidc-csrf-token
-                                           :dpop-jkt (:thumbprint dpop-keypair)}))
-                     (update :session assoc :oidc-csrf-token oidc-csrf-token))]
-    (cond-> response
-      dpop-keypair (assoc-in [:session :oidc-dpop-login-private-jwk]
-                             (:private-jwk dpop-keypair)))))
+        dpop-keypair (when (oidc-dpop-enabled?)
+                       (dpop/keypair (:oidc-dpop-private-jwk env)
+                                     (:oidc-dpop-public-jwk env)))]
+    (-> (redirect (login-url {:oidc-csrf-token oidc-csrf-token
+                              :dpop-jkt (:thumbprint dpop-keypair)}))
+        (update :session assoc :oidc-csrf-token oidc-csrf-token))))
 
 (defn oidc-logout [request]
   (let [session (get request :session)

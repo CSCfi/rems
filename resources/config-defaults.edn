@@ -68,8 +68,10 @@
  :oidc-metadata-url nil
  :oidc-client-id nil
  :oidc-client-secret nil
- ;; Bind OIDC access tokens to REMS using DPoP. Supported values: nil, :optional, :required.
- :oidc-dpop nil
+ ;; Bind OIDC access tokens to REMS using DPoP when :authentication is :oidc+dpop.
+ ;; JSON Web Keys supplied through OIDC_DPOP_PRIVATE_JWK and OIDC_DPOP_PUBLIC_JWK environment variables.
+ :oidc-dpop-private-jwk nil
+ :oidc-dpop-public-jwk nil
  ;; Which scopes to pass to the authorization endpoint
  :oidc-scopes "openid profile email"
  ;; Which id-token attribute to use as the rems userid. Must be a

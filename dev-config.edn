@@ -17,11 +17,10 @@
 
 
 ;; DPoP Testing, Remove before merge!!!
- :authentication :oidc
+ :authentication :oidc+dpop
  :oidc-metadata-url "http://localhost:8080/realms/rems-test/.well-known/openid-configuration"
  :oidc-client-id "rems-test"
  :oidc-client-secret "a9Ig54el6WAmqERBAdJcivTb5F1MDg6bbITU9csdmnEZOdX8X45YcgnCNSXzH3MZWVop5s1TCZWtszcNJ1vfEY"
- :oidc-dpop :required
  :oidc-use-state :csrf-token
 ;; DPoP Event testing
  :event-notification-targets

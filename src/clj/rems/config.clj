@@ -9,6 +9,7 @@
             [cprop.tools :refer [merge-maps]]
             [medley.core :refer [update-existing]]
             [mount.core :refer [defstate]]
+            [rems.auth.dpop :as dpop]
             [rems.application.schema :as application-schema]
             [rems.application.events :as events]
             [rems.json :as json])
@@ -46,6 +47,8 @@
   (-> config
       (update :email-retry-period #(Period/parse %))
       (update-existing :extra-pages (partial mapv #(update-existing % :roles set)))
+      (update-existing :oidc-dpop-private-jwk dpop/normalize-jwk)
+      (update-existing :oidc-dpop-public-jwk dpop/normalize-jwk)
       (update :disable-commands (partial mapv keyword))))
 
 (deftest test-parse-config
@@ -95,6 +98,9 @@
 
 ;; if we start doing more thorough validation, could use a schema instead
 (defn- validate-config [config]
+  (when-not (#{:fake :oidc :oidc+dpop} (:authentication config))
+    (throw (ex-info ":authentication must be :fake, :oidc or :oidc+dpop"
+                    {:authentication (:authentication config)})))
   (when-let [url (:public-url config)]
     (assert (.endsWith url "/")
             (str ":public-url should end with /:" (pr-str url))))
@@ -104,10 +110,13 @@
   (assert (contains? (set (:languages config)) (:default-language config))
           (str ":default-language should be one of :languages: "
                (pr-str (select-keys config [:default-language :languages]))))
-  (when (and (some? (:oidc-dpop config))
-             (not (#{:optional :required} (:oidc-dpop config))))
-    (throw (ex-info ":oidc-dpop must be :optional or :required"
-                    {:oidc-dpop (:oidc-dpop config)})))
+  (let [private-jwk (:oidc-dpop-private-jwk config)
+        public-jwk (:oidc-dpop-public-jwk config)]
+    (when (= :oidc+dpop (:authentication config))
+      (when-not (and private-jwk public-jwk)
+        (throw (ex-info "OIDC DPoP requires both :oidc-dpop-private-jwk and :oidc-dpop-public-jwk"
+                        {})))
+      (dpop/keypair private-jwk public-jwk)))
   (when (:oidc-domain config)
     (log/warn ":oidc-domain is deprecated, prefer :oidc-metadata-url"))
   (when-let [invalid-commands (seq (remove (set application-schema/command-names) (:disable-commands config)))]
@@ -141,18 +150,39 @@
   config)
 
 (deftest test-validate-oidc-dpop-and-notification-token-config
-  (let [base {:languages [:en]
+  (let [base {:authentication :fake
+              :languages [:en]
               :default-language :en
-              :event-notification-targets []}]
+              :event-notification-targets []}
+        {:keys [private-jwk public-jwk]} (dpop/generate-keypair)
+        dpop-config {:authentication :oidc+dpop
+                     :oidc-dpop-private-jwk private-jwk
+                     :oidc-dpop-public-jwk public-jwk}]
     (is (= base (validate-config base)))
-    (is (= (assoc base :oidc-dpop :optional)
-           (validate-config (assoc base :oidc-dpop :optional))))
-    (is (= (assoc base :oidc-dpop :required)
-           (validate-config (assoc base :oidc-dpop :required))))
+    (is (= (merge base dpop-config)
+           (validate-config (merge base dpop-config))))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo
-                          #":oidc-dpop must be"
-                          (validate-config (assoc base :oidc-dpop :always)))
-        "invalid DPoP modes are rejected")
+                          #":authentication must be"
+                          (validate-config (assoc base :authentication :oidc-dpop)))
+        "invalid authentication modes are rejected")
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo
+                          #"requires both"
+                          (validate-config (assoc base :authentication :oidc+dpop)))
+        "DPoP requires both keys")
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo
+                          #"matching P-256"
+                          (validate-config (assoc (merge base dpop-config)
+                                                  :oidc-dpop-public-jwk (dissoc public-jwk :x))))
+        "private and public keys must match")
+    (is (= (assoc base
+                  :authentication :oidc
+                  :oidc-dpop-private-jwk private-jwk
+                  :oidc-dpop-public-jwk public-jwk)
+           (validate-config (assoc base
+                                   :authentication :oidc
+                                   :oidc-dpop-private-jwk private-jwk
+                                   :oidc-dpop-public-jwk public-jwk)))
+        "DPoP keys are inactive unless authentication is :oidc+dpop")
     (is (= (assoc base :event-notification-targets [{:send-access-token? true}])
            (validate-config (assoc base :event-notification-targets [{:send-access-token? true}])))
         "forwarding uses an ephemeral in-memory encryption key")

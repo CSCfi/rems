@@ -12,7 +12,8 @@ REMS tries to validate your config file when starting. Errors or warnings will b
 
 Currently the only real authentication method is OpenId Connect (e.g. Auth0). The authentication method to be used can be defined with the key `:authentication` and the following values are recognized:
 
-* `:oidc` for OpenId Connect
+* `:oidc` for OpenId Connect without DPoP
+* `:oidc+dpop` for OpenId Connect with DPoP
 * `:fake` for development login
 
 ### OpenId Connect (`:oidc`)
@@ -31,7 +32,7 @@ The `:oidc` authentication method has the following configuration options:
 * `:oidc-domain` – DEPRECATED, prefer `:oidc-metadata-url`. The openid connect configration is fetched from `https://{oidc-domain}/.well-known/openid-configuration`
 * `:oidc-client-id`
 * `:oidc-client-secret`
-* `:oidc-dpop` - use sender-constrained OIDC access tokens with DPoP (RFC 9449). `nil` disables DPoP, `:optional` requests DPoP but accepts a Bearer token if the provider returns one, and `:required` rejects responses that do not contain a DPoP-bound token. The provider must support DPoP.
+* Configure DPoP by setting `:authentication` to `:oidc+dpop`; `:oidc` uses regular bearer tokens. The provider must support DPoP. For `:oidc+dpop`, configure matching P-256 private and public JWKs in the `OIDC_DPOP_PRIVATE_JWK` and `OIDC_DPOP_PUBLIC_JWK` environment variables as JSON objects. The same key pair is used across logins and must be retained for as long as tokens bound to it are in use.
 * `:oidc-scopes` - which scopes to request, defaults to `"openid profile email"`
 * `:oidc-userid-attributes` – which id-token attributes to use as the
   REMS userid. A sequence of multiple attributes, which are searched in order and the first non-empty one

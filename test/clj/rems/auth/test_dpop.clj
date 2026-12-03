@@ -20,6 +20,21 @@
     (is (contains? private-jwk :d))
     (is (string? thumbprint))))
 
+(deftest test-configured-keypair
+  (let [{:keys [private-jwk public-jwk thumbprint]} (dpop/generate-keypair)
+        other-private-jwk (:private-jwk (dpop/generate-keypair))
+        configured-keypair (dpop/keypair (rems.json/generate-string private-jwk)
+                                         (into {} (map (fn [[k v]] [(name k) v]) public-jwk)))]
+    (is (= private-jwk (:private-jwk configured-keypair)))
+    (is (= public-jwk (:public-jwk configured-keypair)))
+    (is (= thumbprint (:thumbprint configured-keypair)))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo
+                          #"matching P-256"
+                          (dpop/keypair private-jwk (dissoc public-jwk :x))))
+    (is (thrown? Exception
+                 (dpop/keypair (assoc private-jwk :d (:d other-private-jwk))
+                               public-jwk)))))
+
 (deftest test-proof
   (let [{:keys [private-jwk]} (dpop/generate-keypair)
         access-token "access-token"

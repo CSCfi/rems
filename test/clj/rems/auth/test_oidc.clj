@@ -2,6 +2,7 @@
   (:require [clj-http.client]
             [clojure.test :refer [deftest is testing use-fixtures]]
             [rems.api.testing :refer [api-fixture]]
+            [rems.auth.dpop :as dpop]
             [rems.auth.oidc :as oidc]
             [rems.config]
             [rems.ga4gh]
@@ -17,7 +18,7 @@
         token-response (or (:token-response params)
                            {:access_token "special.access-token"
                             :id_token "special.id-token"})
-        dpop-enabled? (#{:optional :required} (:oidc-dpop config))
+        dpop-enabled? (= :oidc+dpop (:authentication config))
         token-post-count (atom 0)]
 
     (with-redefs [rems.config/env (merge (assoc rems.config/env
@@ -52,6 +53,8 @@
                                              (is (= "https://special.case/token" (:htu claims)))
                                              (when (= 2 attempt)
                                                (is (= "special-token-nonce" (:nonce claims)))))
+                                           (when-not dpop-enabled?
+                                             (is (nil? proof)))
                                            (if (and (:nonce-challenge? params) (= 1 attempt))
                                              {:status 400
                                               :headers {"DPoP-Nonce" "special-token-nonce"}
@@ -78,6 +81,12 @@
                                                               (is (= user-info id-token))
                                                               id-token)]
       (with-fake-login-users {} (f)))))
+
+(defn- dpop-config []
+  (let [{:keys [private-jwk public-jwk]} (dpop/generate-keypair)]
+    {:authentication :oidc+dpop
+     :oidc-dpop-private-jwk private-jwk
+     :oidc-dpop-public-jwk public-jwk}))
 
 (use-fixtures
   :each
@@ -210,28 +219,33 @@
                                 :identity {:userid "user" :name "User" :email "user@example.com"}}}
                      response)))))))))
 
-(deftest test-dpop-required
-  (with-special-setup {:id-data {:sub "dpop-user" :name "DPoP User"}
-                       :config {:oidc-dpop :required}
-                       :token-response {:access_token "special.access-token"
-                                        :id_token "special.id-token"
-                                        :expires_in 3600
-                                        :token_type "DPoP"}}
-    (fn []
-      (let [login (oidc/oidc-login {})
-            key (get-in login [:session :oidc-dpop-login-private-jwk])
-            response (oidc/oidc-callback {:params {:code "special-case-code"}
-                                          :session (:session login)})]
-        (is (re-find #"&dpop_jkt=[A-Za-z0-9_-]+" (get-in login [:headers "Location"])))
-        (is (= "DPoP" (get-in response [:session :access-token-type])))
-        (is (number? (get-in response [:session :access-token-expires-at])))
-        (is (> (get-in response [:session :access-token-expires-at])
-               (System/currentTimeMillis)))
-        (is (= key (get-in response [:session :access-token-dpop-private-jwk])))))))
+(deftest test-oidc-dpop
+  (let [config (dpop-config)]
+    (with-special-setup {:id-data {:sub "dpop-user" :name "DPoP User"}
+                         :config config
+                         :token-response {:access_token "special.access-token"
+                                          :id_token "special.id-token"
+                                          :expires_in 3600
+                                          :token_type "DPoP"}}
+      (fn []
+        (let [login (oidc/oidc-login {})
+              response (oidc/oidc-callback {:params {:code "special-case-code"}
+                                            :session (:session login)})]
+          (is (.contains (get-in login [:headers "Location"])
+                         (str "&dpop_jkt="
+                              (:thumbprint (dpop/keypair (:oidc-dpop-private-jwk config)
+                                                         (:oidc-dpop-public-jwk config))))))
+          (is (nil? (get-in login [:session :oidc-dpop-login-private-jwk])))
+          (is (= "DPoP" (get-in response [:session :access-token-type])))
+          (is (number? (get-in response [:session :access-token-expires-at])))
+          (is (> (get-in response [:session :access-token-expires-at])
+                 (System/currentTimeMillis)))
+          (is (= (:oidc-dpop-private-jwk config)
+                 (get-in response [:session :access-token-dpop-private-jwk]))))))))
 
-(deftest test-dpop-required-rejects-bearer
+(deftest test-oidc-dpop-rejects-bearer
   (with-special-setup {:id-data {:sub "dpop-user" :name "DPoP User"}
-                       :config {:oidc-dpop :required}
+                       :config (dpop-config)
                        :token-response {:access_token "special.access-token"
                                         :id_token "special.id-token"
                                         :token_type "Bearer"}}
@@ -244,7 +258,7 @@
 
 (deftest test-dpop-token-endpoint-nonce
   (with-special-setup {:id-data {:sub "dpop-user" :name "DPoP User"}
-                       :config {:oidc-dpop :required}
+                       :config (dpop-config)
                        :nonce-challenge? true
                        :token-response {:access_token "special.access-token"
                                         :id_token "special.id-token"
@@ -255,9 +269,9 @@
                                           :session (:session login)})]
         (is (= "DPoP" (get-in response [:session :access-token-type])))))))
 
-(deftest test-dpop-optional-accepts-bearer
+(deftest test-oidc-does-not-use-dpop
   (with-special-setup {:id-data {:sub "optional-user" :name "Optional User"}
-                       :config {:oidc-dpop :optional}
+                       :config (assoc (dpop-config) :authentication :oidc)
                        :token-response {:access_token "special.access-token"
                                         :id_token "special.id-token"
                                         :token_type "Bearer"}}
@@ -265,13 +279,14 @@
       (let [login (oidc/oidc-login {})
             response (oidc/oidc-callback {:params {:code "special-case-code"}
                                           :session (:session login)})]
+        (is (not (.contains (get-in login [:headers "Location"]) "dpop_jkt=")))
         (is (= "Bearer" (get-in response [:session :access-token-type])))
         (is (nil? (get-in response [:session :access-token-dpop-private-jwk])))))))
 
 (deftest test-dpop-revocation
   (with-special-setup {:id-data {:sub "revoke-user" :name "Revoke User"}
-                       :config {:oidc-dpop :required
-                                :oidc-perform-revoke-in-logout true}
+                       :config (assoc (dpop-config)
+                                      :oidc-perform-revoke-in-logout true)
                        :token-response {:access_token "special.access-token"
                                         :id_token "special.id-token"
                                         :token_type "DPoP"}}
