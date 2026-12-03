@@ -5,14 +5,19 @@
             [rems.db.users :as users]
             [rems.common.util :refer [getx getx-in]]
             [rems.db.applications :as applications])
-  (:import [java.util.concurrent ArrayBlockingQueue TimeUnit]))
+  (:import [java.util.concurrent ArrayBlockingQueue TimeUnit]
+           [org.joda.time Period]))
 
 (def subscribers-a (atom {}))
+
+(def timeout "PT1M") ;; todo config
+(def queue-capacity 10) ; allow some values to queue up but not much
+(def queue-poll-timeout-seconds 15)
 
 (defn- application-subscribers-timeout!
   "Check which subscriptions have timed out and remove them."
   []
-  (let [too-old (time/minus (time/now) (time/minutes 1))]
+  (let [too-old (time/minus (time/now) (Period/parse timeout))]
     (swap! subscribers-a
            update
            :clients
@@ -65,7 +70,6 @@
 (defn long-poll [client-id user-id application-id]
   ;; fetch existing client data
   (let [existing-client-state (get-in @subscribers-a [:clients client-id])
-        queue-capacity 10 ; allow some values to queue up but not much
         ^ArrayBlockingQueue queue
         (if existing-client-state
           (do (assert (= user-id (getx-in existing-client-state [:user :userid]))) ; don't let other users in even with right client-id
@@ -98,9 +102,7 @@
 
      ;; command data
      (if existing-client-state ; NB: this means the first request returns immediately
-
-       (when-some [message (.poll queue 15 TimeUnit/SECONDS)]
-
+       (when-some [message (.poll queue queue-poll-timeout-seconds TimeUnit/SECONDS)]
          ;; subscribed application has been updated
          (when (:application-update message)
            {:status :updated
@@ -109,18 +111,14 @@
                                    ;; always provide id and update clients
                                    {:application-id application-id
                                     :clients (get-application-subscribed-clients application-id)}
-
                                    ;; if command happened
                                    (when (and application command)
                                      (merge (if (= :application.command/save-draft  (:type command))
                                               (let [personalized-application (applications/personalize-application-for-user user-id application)]
                                                 (merge {:field-values (mapv #(select-keys % [:form :field :value]) (:field-values command))}
-
                                                        (when-let [attachments (:application/attachments personalized-application)]
                                                          {:application/attachments attachments})))
-
                                               {:full-reload false})))))}))
-
        ;; initial request to an application returns base info
        (when application-id
          {:status :updated
