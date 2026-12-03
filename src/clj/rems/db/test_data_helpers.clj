@@ -370,6 +370,7 @@
           "You have existing catalogue items, refusing to continue. An empty database is needed."))
 
 (defn invite-and-accept-member! [{:keys [actor application-id member]}]
+  {:pre [(map? member)]}
   (command! {:type :application.command/invite-member
              :actor actor
              :application-id application-id
