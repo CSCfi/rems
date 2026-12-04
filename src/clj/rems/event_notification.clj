@@ -168,7 +168,7 @@
   :stop (scheduler/stop! event-notification-poller))
 
 (defn- add-to-outbox! [target body event-credentials]
-  (let [deadline (time/plus (time/now) (time/days 1))
+  (let [deadline (time/plus (time/now) (time/days 1)) ;; hardcoded for now
         token-expiration (when-let [expires-at (:access-token-expires-at event-credentials)]
                            (org.joda.time.DateTime. (long expires-at)))
         deadline (if (and token-expiration (.isBefore token-expiration deadline))

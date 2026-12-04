@@ -91,9 +91,11 @@
   (let [endpoint (:token_endpoint oidc-configuration)
         options {:basic-auth [(str (getx env :oidc-client-id))
                               (getx env :oidc-client-secret)]
+                 ;; Some IdPs require client credentials via HTTP Basic Auth rather than form params.
                  :form-params {:grant_type "authorization_code"
                                :code code
                                :redirect_uri (str (getx env :public-url) "oidc-callback")}
+                 ;; When enabled, include request details in errors to help debug token endpoint failures.
                  :save-request? (getx env :log-authentication-details)
                  :debug-body (getx env :log-authentication-details)}
         response (if private-jwk
