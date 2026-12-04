@@ -80,7 +80,7 @@
         (throw (ex-info "OIDC DPoP private and public JWKs do not form a key pair" {})))
       {:private-jwk private-jwk
        :public-jwk public-jwk
-         :thumbprint (thumbprint public-jwk)})))
+       :thumbprint (thumbprint public-jwk)})))
 
 (defn- proof-uri [url]
   (let [uri (URI. url)

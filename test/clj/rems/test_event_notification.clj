@@ -375,15 +375,15 @@
     (let [bearer-envelope (credentials/encrypt {:access-token "bearer-token"
                                                 :access-token-type "Bearer"
                                                 :access-token-expires-at (+ (System/currentTimeMillis) 3600000)})]
-        (is (nil? (#'event-notification/notify! {:url (str (:uri server) "/bearer")}
-                                                {:value 1}
-                                                bearer-envelope)))
-        (let [request (first (stub/recorded-requests server))]
-          (is (= "Bearer bearer-token" (get-in request [:headers :authorization]))))
-        (is (nil? (#'event-notification/notify! {:url (str (:uri server) "/missing")}
-                                                {:value 2})))
-        (let [request (second (stub/recorded-requests server))]
-          (is (nil? (get-in request [:headers :authorization])))))))
+      (is (nil? (#'event-notification/notify! {:url (str (:uri server) "/bearer")}
+                                              {:value 1}
+                                              bearer-envelope)))
+      (let [request (first (stub/recorded-requests server))]
+        (is (= "Bearer bearer-token" (get-in request [:headers :authorization]))))
+      (is (nil? (#'event-notification/notify! {:url (str (:uri server) "/missing")}
+                                              {:value 2})))
+      (let [request (second (stub/recorded-requests server))]
+        (is (nil? (get-in request [:headers :authorization])))))))
 
 (deftest test-notification-dpop-proof-and-nonce-retry
   (let [{:keys [private-jwk]} (dpop/generate-keypair)
@@ -416,32 +416,32 @@
 (deftest test-expired-or-unreadable-token-fails-fatally-and-is-removed
   (let [now (System/currentTimeMillis)
         entries [{:outbox/id 1
-                 :outbox/event-notification {:target {:url "http://notify.test/events"}
-                                             :body {:event/id 1}
-                                             :credentials (jwe/encrypt
-                                                           (json/generate-string
-                                                            {:access-token "old-process-token"
+                  :outbox/event-notification {:target {:url "http://notify.test/events"}
+                                              :body {:event/id 1}
+                                              :credentials (jwe/encrypt
+                                                            (json/generate-string
+                                                             {:access-token "old-process-token"
+                                                              :access-token-type "Bearer"
+                                                              :access-token-expires-at (+ now 3600000)})
+                                                            (nonce/random-bytes 32)
+                                                            {:alg :dir :enc :a256gcm})}}
+                 {:outbox/id 2
+                  :outbox/event-notification {:target {:url "http://notify.test/events"}
+                                              :body {:event/id 2}
+                                              :credentials (credentials/encrypt
+                                                            {:access-token "expired-token"
                                                              :access-token-type "Bearer"
-                                                             :access-token-expires-at (+ now 3600000)})
-                                                           (nonce/random-bytes 32)
-                                                           {:alg :dir :enc :a256gcm})}}
-                {:outbox/id 2
-                 :outbox/event-notification {:target {:url "http://notify.test/events"}
-                                             :body {:event/id 2}
-                                             :credentials (credentials/encrypt
-                                                           {:access-token "expired-token"
-                                                            :access-token-type "Bearer"
-                                                            :access-token-expires-at (- now 1000)})}}]
+                                                             :access-token-expires-at (- now 1000)})}}]
         failed (atom [])]
     (with-redefs [rems.config/env {}
-                 rems.db.outbox/get-due-entries (constantly entries)
-                 rems.db.outbox/attempt-failed-fatally! (fn [entry error]
-                                                          (swap! failed conj [entry error])
-                                                          entry)
-                 rems.db.outbox/attempt-failed! (fn [& _]
-                                                  (is false "fatal credential errors must not be retried"))
-                 rems.db.outbox/attempt-succeeded! (fn [& _]
-                                                     (is false "fatal credential errors must not succeed"))]
+                  rems.db.outbox/get-due-entries (constantly entries)
+                  rems.db.outbox/attempt-failed-fatally! (fn [entry error]
+                                                           (swap! failed conj [entry error])
+                                                           entry)
+                  rems.db.outbox/attempt-failed! (fn [& _]
+                                                   (is false "fatal credential errors must not be retried"))
+                  rems.db.outbox/attempt-succeeded! (fn [& _]
+                                                      (is false "fatal credential errors must not succeed"))]
       (event-notification/process-outbox!))
     (is (= 2 (count @failed)))
     (is (every? (comp nil? #(get-in % [:outbox/event-notification :credentials]) first) @failed))
