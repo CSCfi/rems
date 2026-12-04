@@ -4,9 +4,10 @@
             [clojure.test :refer :all]
             [clojure.tools.logging :as log]
             [compojure.core :refer [GET defroutes]]
-            [medley.core :refer [dissoc-in find-first]]
+            [medley.core :refer [find-first]]
             [rems.common.util :refer [andstr getx]]
             [rems.config :refer [env oidc-configuration]]
+            [rems.auth.dpop :as dpop]
             [rems.db.user-mappings]
             [rems.ga4gh :as ga4gh]
             [rems.json :as json]
@@ -23,14 +24,109 @@
 
     nil))
 
-(defn login-url [{:keys [oidc-csrf-token]}]
+(defn- oidc-dpop-enabled? []
+  (= :oidc+dpop (:authentication env)))
+
+(defn login-url [{:keys [oidc-csrf-token dpop-jkt]}]
   (str (:authorization_endpoint oidc-configuration)
        "?response_type=code"
        "&client_id=" (getx env :oidc-client-id)
        "&redirect_uri=" (getx env :public-url) "oidc-callback"
        "&scope=" (getx env :oidc-scopes)
        (getx env :oidc-additional-authorization-parameters)
+       (andstr "&dpop_jkt=" dpop-jkt)
        (andstr "&state=" oidc-csrf-token)))
+
+(defn- response-header [response header-name]
+  (some (fn [[header-key value]]
+          (when (= (str/lower-case header-name)
+                   (str/lower-case (if (keyword? header-key)
+                                     (name header-key)
+                                     header-key)))
+            value))
+        (:headers response)))
+
+(defn- response-body-map [response]
+  (try
+    (json/parse-string (:body response))
+    (catch Exception _ nil)))
+
+(defn- dpop-nonce-challenge [response]
+  (let [status (:status response)
+        nonce (response-header response "dpop-nonce")
+        error (:error (response-body-map response))
+        www-authenticate (response-header response "www-authenticate")]
+    (when (and (#{400 401} status)
+               nonce
+               (or (= "use_dpop_nonce" error)
+                   (and www-authenticate (str/includes? www-authenticate "use_dpop_nonce"))))
+      nonce)))
+
+(defn- request-with-dpop [request-fn url method access-token private-jwk options]
+  (loop [nonce nil
+         retried? false]
+    (let [request-options (-> options
+                              (assoc :throw-exceptions false
+                                     :follow-redirects false)
+                              (update :headers (fnil assoc {})
+                                      "DPoP" (dpop/proof {:private-jwk private-jwk
+                                                          :url url
+                                                          :method method
+                                                          :access-token access-token
+                                                          :nonce nonce})))
+          response (request-fn request-options)
+          challenge-nonce (dpop-nonce-challenge response)]
+      (if (and challenge-nonce (not retried?))
+        (recur challenge-nonce true)
+        response))))
+
+(defn- ensure-success-response [response description]
+  (when-let [status (:status response)]
+    (when-not (<= 200 status 299)
+      (throw (ex-info description {:status status
+                                   :error (:error (response-body-map response))}))))
+  response)
+
+(defn- token-endpoint-response [code private-jwk]
+  (let [endpoint (:token_endpoint oidc-configuration)
+        options {:basic-auth [(str (getx env :oidc-client-id))
+                              (getx env :oidc-client-secret)]
+                 ;; Some IdPs require client credentials via HTTP Basic Auth rather than form params.
+                 :form-params {:grant_type "authorization_code"
+                               :code code
+                               :redirect_uri (str (getx env :public-url) "oidc-callback")}
+                 ;; When enabled, include request details in errors to help debug token endpoint failures.
+                 :save-request? (getx env :log-authentication-details)
+                 :debug-body (getx env :log-authentication-details)}
+        response (if private-jwk
+                   (request-with-dpop #(http/post endpoint %)
+                                      endpoint "POST" nil private-jwk options)
+                   (http/post endpoint options))]
+    (-> (ensure-success-response response "OIDC token endpoint request failed")
+        :body
+        json/parse-string)))
+
+(defn- response-token-type [response]
+  (case (some-> (:token_type response) str/lower-case)
+    "dpop" "DPoP"
+    "bearer" "Bearer"
+    nil "Bearer"
+    (throw (ex-info "Unsupported OIDC access token type" {}))))
+
+(defn- access-token-expires-at [response access-token now]
+  (if-some [expires-in (:expires_in response)]
+    (let [expires-in (if (number? expires-in)
+                       (long expires-in)
+                       (Long/parseLong (str expires-in)))]
+      (.toEpochMilli (.plusSeconds ^Instant now expires-in)))
+    (when (and (string? access-token)
+               (= 3 (count (str/split access-token #"\."))))
+      (try
+        (when-let [expires-at (-> (jwt/show access-token) second :exp)]
+          (* 1000 (long expires-at)))
+        (catch Exception e
+          (log/warn "Could not read expiration from OIDC access token" e)
+          nil)))))
 
 (defn logout-url []
   "/oidc-logout")
@@ -160,29 +256,23 @@
 
           :else
           (let [_ (maybe-check-csrf-token request)
-
-                response (-> (http/post (:token_endpoint oidc-configuration)
-                                        ;; NOTE Some IdPs don't support client id and secret in form params,
-                                        ;;      and require us to use HTTP basic auth
-                                        {:basic-auth [(str (getx env :oidc-client-id))
-                                                      (getx env :oidc-client-secret)]
-                                         :form-params {:grant_type "authorization_code"
-                                                       :code code
-                                                       :redirect_uri (str (getx env :public-url) "oidc-callback")}
-                                         ;; Setting these will cause the exceptions raised by http/post to contain
-                                         ;; the request body, useful for debugging failures.
-                                         :save-request? (getx env :log-authentication-details)
-                                         :debug-body (getx env :log-authentication-details)})
-                             ;; FIXME Complains about Invalid cookie header in logs
-                             ;; TODO Unhandled responses for token endpoint:
-                             ;;      403 {\"error\":\"invalid_grant\",\"error_description\":\"Invalid authorization code\"} when reusing codes
-                             (:body)
-                             (json/parse-string))
+                dpop-keypair (when (oidc-dpop-enabled?)
+                               (dpop/keypair (:oidc-dpop-private-jwk env)
+                                             (:oidc-dpop-public-jwk env)))
+                dpop-private-jwk (:private-jwk dpop-keypair)
+                response (token-endpoint-response code (when (oidc-dpop-enabled?) dpop-private-jwk))
                 access-token (:access_token response)
+                access-token-type (response-token-type response)
+                now (Instant/now)
+                access-token-expires-at (access-token-expires-at response access-token now)
+                _ (when (and (oidc-dpop-enabled?)
+                             (not= "DPoP" access-token-type))
+                    (throw (ex-info "OIDC provider did not return a DPoP-bound token" {})))
+                _ (when (and (= "DPoP" access-token-type) (nil? dpop-private-jwk))
+                    (throw (ex-info "Received a DPoP-bound token without its key" {})))
                 id-token (:id_token response)
                 issuer (:issuer oidc-configuration)
                 audience (getx env :oidc-client-id)
-                now (Instant/now)
                 ;; id-data has keys:
                 ;; sub – unique ID
                 ;; name - non-unique name
@@ -190,44 +280,66 @@
                 ;; email – non-unique (!) email
                 id-data (jwt/validate id-token issuer audience now)
                 user-info (when-let [url (:userinfo_endpoint oidc-configuration)]
-                            (-> (http/get url {:headers {"Authorization" (str "Bearer " access-token)}})
-                                :body
-                                json/parse-string))
+                            (let [options {:headers {"Authorization" (str access-token-type " " access-token)}}
+                                  response (if (= "DPoP" access-token-type)
+                                             (request-with-dpop #(http/get url %)
+                                                                url "GET" access-token dpop-private-jwk options)
+                                             (http/get url options))]
+                              (-> (ensure-success-response response "OIDC userinfo request failed")
+                                  :body
+                                  json/parse-string)))
                 researcher-status (ga4gh/passport->researcher-status-by user-info)
                 user-data (merge id-data user-info researcher-status)
                 user-data (plugins/transform :extension-point/transform-user-data user-data)
-                user (find-or-create-user! user-data)]
+                user (find-or-create-user! user-data)
+                session (-> (:session request)
+                            (dissoc :oidc-csrf-token
+                                    :oidc-dpop-login-private-jwk
+                                    :access-token-dpop-private-jwk)
+                            (assoc :access-token access-token
+                                   :access-token-type access-token-type
+                                   :identity user))
+                session (cond-> session
+                          (= "DPoP" access-token-type)
+                          (assoc :access-token-dpop-private-jwk dpop-private-jwk)
+                          access-token-expires-at
+                          (assoc :access-token-expires-at access-token-expires-at)
+                          (nil? access-token-expires-at)
+                          (dissoc :access-token-expires-at))]
 
             (when (:log-authentication-details env)
               (log/info "logged in" user-data user))
 
-            (-> (redirect "/redirect")
-                (assoc :session (:session request))
-                (dissoc-in [:session :oidc-csrf-token]) ; cleanup, not used again
-                (assoc-in [:session :access-token] access-token)
-                (assoc-in [:session :identity] user))))))
+            (assoc (redirect "/redirect") :session session)))))
 
-(defn- oidc-revoke [token]
+(defn- oidc-revoke [token token-type private-jwk]
   (when token
     (let [endpoint (:revocation_endpoint oidc-configuration)]
       (when (:log-authentication-details env)
         (log/info "revoking token" endpoint))
 
       (when endpoint
-        (let [response (http/post endpoint
-                                  {:basic-auth [(getx env :oidc-client-id)
-                                                (getx env :oidc-client-secret)]
-                                   :form-params {:token token}
-                                   :throw-exceptions false})]
+        (let [options {:basic-auth [(getx env :oidc-client-id)
+                                    (getx env :oidc-client-secret)]
+                       :form-params {:token token}
+                       :throw-exceptions false}
+              response (if (and (= "DPoP" token-type) private-jwk)
+                         (request-with-dpop #(http/post endpoint %)
+                                            endpoint "POST" token private-jwk options)
+                         (http/post endpoint options))]
           (when (:log-authentication-details env)
             (log/info "performed revocation" (:status response)))
 
           (when-not (= 200 (:status response))
             (log/error "received HTTP status" (:status response) "from" endpoint)))))))
 
-(defn oidc-login [request]
-  (let [oidc-csrf-token (maybe-create-oidc-csrf-token)]
-    (-> (redirect (login-url {:oidc-csrf-token oidc-csrf-token}))
+(defn oidc-login [_request]
+  (let [oidc-csrf-token (maybe-create-oidc-csrf-token)
+        dpop-keypair (when (oidc-dpop-enabled?)
+                       (dpop/keypair (:oidc-dpop-private-jwk env)
+                                     (:oidc-dpop-public-jwk env)))]
+    (-> (redirect (login-url {:oidc-csrf-token oidc-csrf-token
+                              :dpop-jkt (:thumbprint dpop-keypair)}))
         (update :session assoc :oidc-csrf-token oidc-csrf-token))))
 
 (defn oidc-logout [request]
@@ -237,13 +349,21 @@
       (log/info "logging out" (:identity session)))
 
     (when (:oidc-perform-revoke-in-logout env)
-      (oidc-revoke (:access-token session)))
+      (oidc-revoke (:access-token session)
+                   (:access-token-type session)
+                   (:access-token-dpop-private-jwk session)))
 
     (when (:log-authentication-details env)
       (log/info "redirecting to" redirect-url))
 
     (assoc (redirect redirect-url)
-           :session (dissoc session :identity :access-token))))
+           :session (dissoc session
+                            :identity
+                            :access-token
+                            :access-token-type
+                            :access-token-expires-at
+                            :access-token-dpop-private-jwk
+                            :oidc-dpop-login-private-jwk))))
 
 (defroutes routes
   (GET "/oidc-login" req (oidc-login req))

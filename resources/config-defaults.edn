@@ -68,6 +68,10 @@
  :oidc-metadata-url nil
  :oidc-client-id nil
  :oidc-client-secret nil
+ ;; Bind OIDC access tokens to REMS using DPoP when :authentication is :oidc+dpop.
+ ;; JSON Web Keys supplied through OIDC_DPOP_PRIVATE_JWK and OIDC_DPOP_PUBLIC_JWK environment variables.
+ :oidc-dpop-private-jwk nil
+ :oidc-dpop-public-jwk nil
  ;; Which scopes to pass to the authorization endpoint
  :oidc-scopes "openid profile email"
  ;; Which id-token attribute to use as the rems userid. Must be a
@@ -151,6 +155,8 @@
  ;; URLs to notify about new events. An array of targets. Targets can have keys:
  ;;   :url (mandatory) - the url to send HTTP PUT requests to
  ;;   :event-types (optional) - an array of event types to send. A missing value means "send everything".
+ ;;   :access-token-event-types (optional) - an array of event types to send with the user's OIDC access token.
+ ;;      A missing or empty value means no token is sent. Independent of :event-types.
  ;;   :timeout (optional) - timeout for the PUT in seconds. Defaults to 60s.
  ;;   :headers (optional) - a map of additional HTTP headers to send.
  ;;   :send-application? (optional) - should application be sent in `:event/application` (defaults to true)
