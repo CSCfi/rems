@@ -12,6 +12,7 @@
                  [clj-time "0.15.2"]
                  [conman "0.9.6"]
                  [com.github.seancorfield/next.jdbc "1.4.72"]
+                 [com.sun.activation/javax.activation "1.2.0"]
                  [com.attendify/schema-refined "0.3.0-alpha5"]
                  [com.clojure-goes-fast/clj-async-profiler "1.8.0"] ; also check extra :jvm-opts https://github.com/clojure-goes-fast/clj-async-profiler?tab=readme-ov-file#tuning-for-better-accuracy
                  [com.clojure-goes-fast/clj-memory-meter "0.5.0"]
