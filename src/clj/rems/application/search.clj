@@ -154,8 +154,10 @@
 
 (defn- get-application-ids [^IndexSearcher searcher ^TopDocs results]
   (doall (for [^ScoreDoc hit (.-scoreDocs results)]
-           (let [doc (.doc searcher (.-doc hit))
-                 app-id (.get doc app-id-field)]
+           (let [app-id (.. searcher
+                            (storedFields)
+                            (document (.-doc hit))
+                            (get app-id-field))]
              (Long/parseLong app-id)))))
 
 (defn- parse-query ^Query [^String query]
