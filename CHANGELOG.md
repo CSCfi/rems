@@ -20,6 +20,9 @@ Changes since v2.42
   - [docs/rems-layers.dot](docs/rems-layers.dot)
 - Language names in the language selector added to extra translations (#3522)
 
+### Changes
+- The Java EE/JNDI datasource configuration is no longer supported. Configure `:database-url` for both the REMS server and the `migrate` command before upgrading if you currently use JNDI. See [docs/installing-upgrading.md](docs/installing-upgrading.md).
+
 ### Fixes
 - Fixed the catalogue page performance degradation (#3499)
 
