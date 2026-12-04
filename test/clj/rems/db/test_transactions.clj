@@ -1,6 +1,7 @@
 (ns ^:integration rems.db.test-transactions
   (:require [clojure.test :refer :all]
             [clojure.tools.logging :as log]
+            [conman.core :as conman]
             [rems.config]
             [rems.db.applications]
             [rems.db.core :as db]
