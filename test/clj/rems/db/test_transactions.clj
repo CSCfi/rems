@@ -3,6 +3,7 @@
             [clojure.tools.logging :as log]
             [conman.core :as conman]
             [rems.config]
+            [rems.db.applications]
             [rems.db.core :as db]
             [rems.db.events]
             [rems.db.test-data-helpers :as test-helpers]
@@ -10,6 +11,7 @@
             [rems.db.users])
   (:import [java.sql SQLException]
            [java.util.concurrent Executors Future TimeUnit ExecutorService]
+           [org.joda.time DateTime]
            [org.postgresql.util PSQLException]))
 
 (use-fixtures
@@ -20,6 +22,28 @@
 (defn- create-dummy-user []
   (rems.db.users/add-user! "user" {})
   "user")
+
+(deftest test-failed-inner-transaction-aborts-outer-transaction
+  (let [existing-prefixes (set (map :prefix (db/get-external-ids {})))
+        prefix (first (remove existing-prefixes (map str (range 1000 10000))))
+        time (DateTime. (Integer/parseInt prefix) 1 1 0 0)
+        original-get-external-ids db/get-external-ids
+        get-external-ids-calls (atom 0)]
+    (db/add-external-id! {:prefix prefix :suffix "1"})
+    (with-redefs [db/get-external-ids (fn [params]
+                                        (if (= 1 (swap! get-external-ids-calls inc))
+                                          []
+                                          (original-get-external-ids params)))]
+      (is (thrown? Exception
+                   (conman/with-transaction [db/*db* {:isolation :serializable}]
+                     (db/add-external-id! {:prefix prefix :suffix "2"})
+                     (is (thrown? Exception
+                                  (rems.db.applications/allocate-application-ids! time)))
+                     ;; A failed inner statement leaves the shared PostgreSQL
+                     ;; transaction aborted, even after its exception is caught.
+                     (db/get-external-ids {:prefix prefix}))))
+      (is (= [{:prefix prefix :suffix "1"}]
+             (db/get-external-ids {:prefix prefix}))))))
 
 (defn- transaction-conflict? [^Exception e]
   (cond
@@ -95,8 +119,8 @@
             write-event (fn [_writer-id app-id x]
                           (try
                             ;; same as transaction middleware
-                            (conman/with-transaction [db/*db* {:isolation :serializable
-                                                               :read-only? false}]
+                            (db/with-transaction [db/*db* {:isolation :serializable
+                                                           :read-only false}]
                               (let [result (test-helpers/command!
                                             {:type :application.command/save-draft
                                              :application-id app-id
@@ -109,22 +133,19 @@
                                 (throw e)))))
             read-app-events (fn [app-id]
                               ;; same as transaction middleware
-                              (conman/with-transaction [db/*db* {:isolation :serializable
-                                                                 :read-only? true}]
+                              (db/with-transaction [db/*db* {:isolation :serializable
+                                                             :read-only true}]
                                 (let [events (rems.db.events/get-application-events app-id)]
                                   (assert (every? (comp number? :event/id) events))
                                   {::app-id app-id
                                    ::events events})))
             read-all-events (fn [_reader-id]
                               ;; same as transaction middleware
-                              (conman/with-transaction [db/*db* {:isolation :serializable
-                                                                 :read-only? true}]
+                              (db/with-transaction [db/*db* {:isolation :serializable
+                                                             :read-only true}]
                                 {::events (rems.db.events/get-all-events-since 0)}))
             cache-invalidater (fn []
-                                ;; same as transaction middleware
-                                (conman/with-transaction [db/*db* {:isolation :serializable
-                                                                   :read-only? false}]
-                                  (rems.db.events/reload-event-cache!)))
+                                (rems.db.events/reload-event-cache!))
             thread-pool (Executors/newCachedThreadPool)
             app-events-readers (submit-all thread-pool (for [app-id app-ids]
                                                          (fn [] (sample-until-interrupted
