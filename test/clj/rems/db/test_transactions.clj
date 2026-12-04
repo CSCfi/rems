@@ -2,6 +2,7 @@
   (:require [clojure.test :refer :all]
             [clojure.tools.logging :as log]
             [rems.config]
+            [rems.db.applications]
             [rems.db.core :as db]
             [rems.db.events]
             [rems.db.test-data-helpers :as test-helpers]
@@ -9,6 +10,7 @@
             [rems.db.users])
   (:import [java.sql SQLException]
            [java.util.concurrent Executors Future TimeUnit ExecutorService]
+           [org.joda.time DateTime]
            [org.postgresql.util PSQLException]))
 
 (use-fixtures
@@ -19,6 +21,28 @@
 (defn- create-dummy-user []
   (rems.db.users/add-user! "user" {})
   "user")
+
+(deftest test-failed-inner-transaction-aborts-outer-transaction
+  (let [existing-prefixes (set (map :prefix (db/get-external-ids {})))
+        prefix (first (remove existing-prefixes (map str (range 1000 10000))))
+        time (DateTime. (Integer/parseInt prefix) 1 1 0 0)
+        original-get-external-ids db/get-external-ids
+        get-external-ids-calls (atom 0)]
+    (db/add-external-id! {:prefix prefix :suffix "1"})
+    (with-redefs [db/get-external-ids (fn [params]
+                                        (if (= 1 (swap! get-external-ids-calls inc))
+                                          []
+                                          (original-get-external-ids params)))]
+      (is (thrown? Exception
+                   (conman/with-transaction [db/*db* {:isolation :serializable}]
+                     (db/add-external-id! {:prefix prefix :suffix "2"})
+                     (is (thrown? Exception
+                                  (rems.db.applications/allocate-application-ids! time)))
+                     ;; A failed inner statement leaves the shared PostgreSQL
+                     ;; transaction aborted, even after its exception is caught.
+                     (db/get-external-ids {:prefix prefix}))))
+      (is (= [{:prefix prefix :suffix "1"}]
+             (db/get-external-ids {:prefix prefix}))))))
 
 (defn- transaction-conflict? [^Exception e]
   (cond
