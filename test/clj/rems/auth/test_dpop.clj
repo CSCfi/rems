@@ -20,6 +20,12 @@
     (is (contains? private-jwk :d))
     (is (string? thumbprint))))
 
+(deftest test-generate-many-keypairs
+  (dotimes [_ 200]
+    (let [{:keys [private-jwk public-jwk thumbprint]} (dpop/generate-keypair)]
+      (is (string? thumbprint))
+      (is (= private-jwk (:private-jwk (dpop/keypair private-jwk public-jwk)))))))
+
 (deftest test-configured-keypair
   (let [{:keys [private-jwk public-jwk thumbprint]} (dpop/generate-keypair)
         other-private-jwk (:private-jwk (dpop/generate-keypair))

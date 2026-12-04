@@ -5,20 +5,48 @@
             [rems.json :as json])
   (:import [java.net URI]
            [java.security KeyPairGenerator MessageDigest]
+           [java.security.interfaces ECPrivateKey ECPublicKey]
            [java.util Base64]
            [java.security.spec ECGenParameterSpec]
            [java.time Instant]))
+
+(defn- base64url [bytes]
+  (.encodeToString (.withoutPadding (Base64/getUrlEncoder)) bytes))
+
+(defn- coordinate [value]
+  (let [bytes (.toByteArray ^java.math.BigInteger value)]
+    (base64url (cond
+                 (and (= (alength bytes) 33) (= 0 (aget bytes 0)))
+                 (java.util.Arrays/copyOfRange bytes 1 33)
+
+                 (< (alength bytes) 32)
+                 (let [padded (byte-array 32)]
+                   (System/arraycopy bytes 0 padded (- 32 (alength bytes)) (alength bytes))
+                   padded)
+
+                 :else
+                 bytes))))
+
+(defn- thumbprint [public-jwk]
+  (let [canonical (str "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\""
+                       (:x public-jwk) "\",\"y\":\"" (:y public-jwk) "\"}")
+        digest (.digest (MessageDigest/getInstance "SHA-256")
+                        (.getBytes canonical "US-ASCII"))]
+    (base64url digest)))
 
 (defn generate-keypair []
   (let [generator (KeyPairGenerator/getInstance "EC")]
     (.initialize generator (ECGenParameterSpec. "secp256r1"))
     (let [keypair (.generateKeyPair generator)
-          private-jwk (keys/jwk (.getPrivate keypair) (.getPublic keypair))
-          public-jwk (keys/public-key->jwk (.getPublic keypair))]
+          ^ECPrivateKey private-key (.getPrivate keypair)
+          ^ECPublicKey public-key (.getPublic keypair)
+          x (coordinate (.getAffineX (.getW public-key)))
+          y (coordinate (.getAffineY (.getW public-key)))
+          public-jwk {:kty "EC" :crv "P-256" :x x :y y}
+          private-jwk (assoc public-jwk :d (coordinate (.getS private-key)))]
       {:private-jwk private-jwk
        :public-jwk public-jwk
-       :thumbprint (.encodeToString (.withoutPadding (Base64/getUrlEncoder))
-                                    (keys/jwk-thumbprint public-jwk))})))
+       :thumbprint (thumbprint public-jwk)})))
 
 (defn normalize-jwk [jwk]
   (cond
@@ -52,8 +80,7 @@
         (throw (ex-info "OIDC DPoP private and public JWKs do not form a key pair" {})))
       {:private-jwk private-jwk
        :public-jwk public-jwk
-       :thumbprint (.encodeToString (.withoutPadding (Base64/getUrlEncoder))
-                                    (keys/jwk-thumbprint public-jwk))})))
+         :thumbprint (thumbprint public-jwk)})))
 
 (defn- proof-uri [url]
   (let [uri (URI. url)
