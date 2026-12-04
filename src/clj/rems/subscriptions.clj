@@ -23,7 +23,6 @@
 (defn notify-update
   "Notifies any possibly listening clients the application state has changed."
   [message]
-
   ;; notify specific subscribers
   (when-let [application-id (get-in message [:application-update :application :application/id])]
     (let [subscribers @subscribers-a]
@@ -31,7 +30,6 @@
               :when (= (:application-id client-state) application-id)
               :let [^ArrayBlockingQueue q (:queue client-state)]
               :when q]
-
         ;; we only offer a value so that we don't block
         (.offer q message)))))
 
@@ -70,11 +68,9 @@
         (if existing-client-state
           (do (assert (= user-id (getx-in existing-client-state [:user :userid]))) ; don't let other users in even with right client-id
               (getx existing-client-state :queue))
-
           ;; no existing state, a new subscription
           ;; the first poll creates the queue
           (new ArrayBlockingQueue queue-capacity))]
-
     ;; refresh server state about client
     (swap! subscribers-a
            (fn [subscribers]
@@ -85,17 +81,14 @@
                              :user (users/get-user user-id)
                              :application-id application-id
                              :queue queue}))))
-
     ;; cleanup
     (application-subscribers-timeout!)
-
     ;; return results or wait
     (merge
      ;; constant data
      {:status :all-quiet
       :client-id client-id
       :user-id user-id}
-
      ;; command data
      (if existing-client-state ; NB: this means the first request returns immediately
 
