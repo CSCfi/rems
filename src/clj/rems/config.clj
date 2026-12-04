@@ -127,9 +127,7 @@
     (when-not (map? target)
       (throw (ex-info ":event-notification-targets entries must be maps"
                       {:target target})))
-    (when (and (or (seq (:access-token-event-types target))
-                   (and (not (contains? target :access-token-event-types))
-                        (true? (:send-access-token? target))))
+    (when (and (seq (:access-token-event-types target))
                (has-authorization-header? (:headers target)))
       (throw (ex-info "Event notification target cannot combine access token forwarding with an Authorization header"
                       {})))
@@ -183,9 +181,6 @@
                                    :oidc-dpop-private-jwk private-jwk
                                    :oidc-dpop-public-jwk public-jwk)))
         "DPoP keys are inactive unless authentication is :oidc+dpop")
-    (is (= (assoc base :event-notification-targets [{:send-access-token? true}])
-           (validate-config (assoc base :event-notification-targets [{:send-access-token? true}])))
-        "forwarding uses an ephemeral in-memory encryption key")
     (is (= (assoc base :event-notification-targets
                   [{:access-token-event-types [:application.event/submitted]}])
            (validate-config
@@ -201,8 +196,9 @@
                           #"cannot combine access token forwarding"
                           (validate-config
                            (assoc base :event-notification-targets
-                                  [{:send-access-token? true :headers {"aUtHoRiZaTiOn" "configured"}}])))
-        "an Authorization header conflicts with token forwarding")
+                                  [{:access-token-event-types [:application.event/submitted]
+                                    :headers {"aUtHoRiZaTiOn" "configured"}}])))
+        "an Authorization header conflicts with selected token forwarding")
     (is (thrown-with-msg? clojure.lang.ExceptionInfo
                           #"cannot combine access token forwarding"
                           (validate-config
@@ -213,7 +209,8 @@
     (is (thrown? clojure.lang.ExceptionInfo
                  (validate-config
                   (assoc base :event-notification-targets
-                         [{:send-access-token? true :headers {:Authorization "configured"}}])))
+                         [{:access-token-event-types [:application.event/submitted]
+                           :headers {:Authorization "configured"}}])))
         "keyword Authorization header keys also conflict")))
 
 (defstate env :start (-> (load-config :resource "config-defaults.edn"

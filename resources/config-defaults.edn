@@ -160,8 +160,6 @@
  ;;   :timeout (optional) - timeout for the PUT in seconds. Defaults to 60s.
  ;;   :headers (optional) - a map of additional HTTP headers to send.
  ;;   :send-application? (optional) - should application be sent in `:event/application` (defaults to true)
- ;;   :send-access-token? (optional, deprecated) - forward the acting user's OIDC access token for all events sent
- ;;      to this target. Ignored when :access-token-event-types is present.
  ;;
  ;; See also: docs/event-notification.md
  ;;

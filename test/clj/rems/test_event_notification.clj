@@ -306,7 +306,7 @@
                  :identity {:userid "alice"}}]
     (with-redefs [rems.config/env (assoc rems.config/env
                                          :event-notification-targets [{:url "http://notify.test/events"
-                                                                       :send-access-token? true
+                                                                       :access-token-event-types [:application.event/submitted]
                                                                        :send-application? false}])
                   rems.db.outbox/put! #(reset! queued %)]
       (binding [context/*request* {:session session}]
@@ -330,7 +330,8 @@
                  :access-token-expires-at (+ (System/currentTimeMillis) 3600000)
                  :identity {:userid "alice"}}
         target {:url "http://notify.test/events"
-                :send-access-token? true
+                :access-token-event-types [:application.event/submitted
+                                           :application.event/approved]
                 :send-application? false}
         events [{:event/id 1 :event/actor "alice" :event/type :application.event/submitted}
                 {:event/id 2 :event/actor "bot" :event/type :application.event/approved}]]
@@ -357,7 +358,6 @@
         target {:url "http://notify.test/events"
                 :event-types [:application.event/created :application.event/submitted]
                 :access-token-event-types [:application.event/submitted]
-                :send-access-token? true
                 :send-application? false}
         events [{:event/id 1 :event/actor "alice" :event/type :application.event/created}
                 {:event/id 2 :event/actor "alice" :event/type :application.event/submitted}]]
@@ -375,14 +375,12 @@
     (let [bearer-envelope (credentials/encrypt {:access-token "bearer-token"
                                                 :access-token-type "Bearer"
                                                 :access-token-expires-at (+ (System/currentTimeMillis) 3600000)})]
-        (is (nil? (#'event-notification/notify! {:url (str (:uri server) "/bearer")
-                                                 :send-access-token? true}
+        (is (nil? (#'event-notification/notify! {:url (str (:uri server) "/bearer")}
                                                 {:value 1}
                                                 bearer-envelope)))
         (let [request (first (stub/recorded-requests server))]
           (is (= "Bearer bearer-token" (get-in request [:headers :authorization]))))
-        (is (nil? (#'event-notification/notify! {:url (str (:uri server) "/missing")
-                                                 :send-access-token? true}
+        (is (nil? (#'event-notification/notify! {:url (str (:uri server) "/missing")}
                                                 {:value 2})))
         (let [request (second (stub/recorded-requests server))]
           (is (nil? (get-in request [:headers :authorization])))))))
@@ -403,8 +401,7 @@
                                            :headers {"DPoP-Nonce" "notification-nonce"
                                                      "WWW-Authenticate" "DPoP error=\"use_dpop_nonce\""}}
                                           {:status 200}))]
-      (is (nil? (#'event-notification/notify! {:url url
-                                               :send-access-token? true}
+      (is (nil? (#'event-notification/notify! {:url url}
                                               {:value 3}
                                               envelope)))
       (is (= 2 (count @requests)))

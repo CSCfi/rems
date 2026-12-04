@@ -187,10 +187,7 @@
         (some? (some #{(:event/type event)} whitelist)))))
 
 (defn- wants-access-token? [target event]
-  (if (contains? target :access-token-event-types)
-    (some? (some #{(:event/type event)} (:access-token-event-types target)))
-    (and (:send-access-token? target)
-         (wants? target event))))
+  (some? (some #{(:event/type event)} (:access-token-event-types target))))
 
 (deftest test-wants?
   (let [target {:url "whatever" :event-types [:application.event/submitted :application.event/approved]}]

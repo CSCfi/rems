@@ -28,7 +28,7 @@ Set `:access-token-event-types` on an individual target to forward the OIDC acce
                                :access-token-event-types [:application.event/submitted]}]}
 ```
 
-If `:access-token-event-types` is missing, no access token is sent. An explicitly empty list also sends no token. The legacy `:send-access-token? true` option remains supported when `:access-token-event-types` is absent, and forwards the token for all events notified to that target.
+If `:access-token-event-types` is missing or is an explicitly empty list, no access token is sent.
 
 REMS captures the logged-in user's OIDC token only for events whose `event/actor` matches that user. API-key requests, scheduled jobs and events performed by bots are sent without the token. Credentials are captured when the notification is queued and are not refreshed. Tokens without a known expiry are not forwarded.
 
