@@ -48,6 +48,8 @@
                                             :type (:type workflow)
                                             :forms (mapv #(select-keys % [:form/id]) (get workflow :forms))
                                             :handlers (get workflow :handlers)
+                                            :reviewers (get workflow :reviewers)
+                                            :deciders (get workflow :deciders)
                                             :licenses (->> (:licenses workflow)
                                                            (mapv #(replace-key % :license/id :id)))
                                             :disable-commands (get workflow :disable-commands)
@@ -80,7 +82,7 @@
    (every? (comp at-least-one-localization :processing-state/title) (:processing-states request))))
 
 (defn build-create-request [form]
-  (let [request (merge
+  (let [request (cond->
                  {:anonymize-handling (:anonymize-handling form)
                   :disable-commands (->> (:disable-commands form)
                                          (mapv #(update-existing % :when/state vec))
@@ -92,7 +94,9 @@
                   :processing-states (:processing-states form)
                   :title (trim-when-string (:title form))
                   :type (:type form)
-                  :voting (:voting form)})]
+                  :voting (:voting form)}
+                  (some? (:reviewers form)) (assoc :reviewers (mapv :userid (:reviewers form)))
+                  (some? (:deciders form)) (assoc :deciders (mapv :userid (:deciders form))))]
     (when (valid-create-request? request)
       request)))
 
@@ -109,16 +113,18 @@
    (every? (comp at-least-one-localization :processing-state/title) (:processing-states request))))
 
 (defn build-edit-request [id form]
-  (let [request {:anonymize-handling (:anonymize-handling form)
-                 :disable-commands (->> (:disable-commands form)
-                                        (mapv #(update-existing % :when/state vec))
-                                        (mapv #(update-existing % :when/role vec)))
-                 :handlers (mapv :userid (:handlers form))
-                 :id id
-                 :organization {:organization/id (get-in form [:organization :organization/id])}
-                 :processing-states (:processing-states form)
-                 :title (:title form)
-                 :voting (:voting form)}]
+  (let [request (cond-> {:anonymize-handling (:anonymize-handling form)
+                         :disable-commands (->> (:disable-commands form)
+                                                (mapv #(update-existing % :when/state vec))
+                                                (mapv #(update-existing % :when/role vec)))
+                         :handlers (mapv :userid (:handlers form))
+                         :id id
+                         :organization {:organization/id (get-in form [:organization :organization/id])}
+                         :processing-states (:processing-states form)
+                         :title (:title form)
+                         :voting (:voting form)}
+                  (some? (:reviewers form)) (assoc :reviewers (mapv :userid (:reviewers form)))
+                  (some? (:deciders form)) (assoc :deciders (mapv :userid (:deciders form))))]
     (when (valid-edit-request? request)
       request)))
 
@@ -208,6 +214,24 @@
          :item-selected? #(contains? selected-handlers (:userid %))
          :multi? true
          :on-change #(rf/dispatch [::set-handlers %])}])]))
+
+(defn- workflow-roster [role label]
+  (let [id (str (name role) "-dropdown")
+        selected (set (map :userid (get @(rf/subscribe [::form]) role)))]
+    [:div.form-group.field
+     [:label.administration-field-label {:for id}
+      (text-format :t.label/optional label)]
+     (if @(rf/subscribe [::actors :fetching?])
+       [spinner/big]
+       [dropdown/dropdown
+        {:id id
+         :items @(rf/subscribe [::actors])
+         :item-key :userid
+         :item-label :display
+         :item-selected? #(contains? selected (:userid %))
+         :multi? true
+         :on-change #(rf/dispatch [::set-form-field [role] (vec %)])}])
+     [:p (text :t.create-workflow/roster-explanation)]]))
 
 (rf/reg-sub ::workflow-forms (fn [db _] (get-in db [::form :forms])))
 (rf/reg-event-db ::set-forms (fn [db [_ form-ids]] (assoc-in db [::form :forms] form-ids)))
@@ -511,6 +535,8 @@
                 [workflow-anonymize-handling]]
                [:div.fields
                 [workflow-handlers]
+                [workflow-roster :reviewers (text :t.create-workflow/reviewers)]
+                [workflow-roster :deciders (text :t.create-workflow/deciders)]
                 [workflow-forms]
                 [workflow-licenses]]])}])
 
@@ -565,7 +591,10 @@
 
     editing?
     (let [id @(rf/subscribe [::workflow-id])
-          request (build-edit-request id form)]
+          original (:workflow @(rf/subscribe [::workflow]))
+          roster-ids (fn [form role] (set (map :userid (get form role))))
+          unchanged (filter #(= (roster-ids original %) (roster-ids form %)) [:reviewers :deciders])
+          request (build-edit-request id (apply dissoc form unchanged))]
       (atoms/save-action {:id :save
                           :disabled (not request)
                           :on-click #(rf/dispatch [::edit-workflow request])}))

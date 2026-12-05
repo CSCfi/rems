@@ -28,6 +28,7 @@
             :delete-intro [:div.intro [:p "Slet denne kladde permanent?"]]
             :download-pdf "Download PDF"
             :errors {:duplicate-id "Id er allerede i brug."
+                     :not-in-workflow-roster "Den valgte bruger er ikke på arbejdsgangens liste. Opdater ansøgningen, og prøv igen."
                      ;; %1 - invitation token
                      :invalid-token [:div [:p "Tilslutning til ansøgning mislykkedes."] [:p "Tjek invitationstoken " [:code "%1"]]]
                      :licenses-not-accepted "Brugsvilkår ikke accepteret."
@@ -423,6 +424,10 @@
                     :resid "Ressource id"
                     :resid-placeholder "urn:test:fi:some-uuid"}
   :create-workflow {:anonymize-handling-explanation nil
+                    :reviewers "Bedømmere"
+                    :deciders "Beslutningstagere"
+                    :roster-explanation "Lad listen være tom, så behandlere kan sende anmodninger til alle brugere."
+                    :unrestricted-roster "Alle brugere kan anmodes"
                     :create-new-processing-state nil
                     :create-new-rule "Ny regel"
                     :decider-workflow "Arbejdsgang for beslutningstager"

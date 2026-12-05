@@ -118,9 +118,17 @@ Assign handlers for a workflow by searching the user by their username or locati
 
 Handlers do not get notified when they have been assigned as a handler but they receive emails about new applications.
 
-:exclamation: Note! After saving a workflow, you cannot edit anything else than its name, organization and the handlers.
+:exclamation: Note! After creating a workflow, its type, forms and licences cannot be changed in the editor.
 
 :exclamation: It's possible to invite a handler by email, if they do not have a REMS user yet. At the moment, this is only possible using the API.
+
+#### Reviewer and decider lists
+
+You can set separate reviewer and decider lists when creating or editing a workflow. For an application using that workflow, a handler can request a review or decision only from users on the corresponding nonempty list. The handler chooses the recipients for each request.
+
+Leave a list empty to allow handlers to request any REMS user or send new email invitations if the workflow allows them.
+
+List changes apply to new requests, including requests on existing applications. People with an outstanding request can still respond, and recipients of an earlier email invitation can still accept it.
 
 #### Adding a form to a workflow
 
