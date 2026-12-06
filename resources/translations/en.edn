@@ -28,6 +28,7 @@
             :delete-intro [:div.intro [:p "Permanently delete this draft?"]]
             :download-pdf "Download PDF"
             :errors {:duplicate-id "Id is already in use."
+                     :not-in-workflow-roster "The selected user is not on the workflow's list for this request. Refresh the application and try again."
                      ;; %1 - invitation token
                      :invalid-token [:div [:p "Joining the application failed."] [:p "Check the invitation token " [:code "%1"]]]
                      :licenses-not-accepted "Terms of use not accepted."
@@ -448,6 +449,10 @@
                     :resid "Resource identifier"
                     :resid-placeholder "urn:test:fi:some-uuid"}
   :create-workflow {:anonymize-handling-explanation "You can hide handling users personally identifiable information (e.g. name and email) from applying users."
+                    :reviewers "Reviewers"
+                    :deciders "Deciders"
+                    :roster-explanation "Leave this list empty to allow handlers to request anyone."
+                    :unrestricted-roster "Anyone can be requested"
                     :create-new-processing-state "New processing state"
                     :create-new-rule "New rule"
                     :decider-workflow "Decider workflow"

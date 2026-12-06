@@ -88,6 +88,16 @@
   [user-ids injections]
   (apply merge-with into (keep #(invalid-user-error % injections) user-ids)))
 
+(defn- invalid-workflow-recipients [application role userids {:keys [get-workflow]}]
+  (let [workflow (get-workflow (get-in application [:application/workflow :workflow/id]))
+        roster (get-in workflow [:workflow role])]
+    (when (seq roster)
+      (let [allowed (set (map :userid roster))
+            invalid (vec (remove allowed userids))]
+        (when (seq invalid)
+          {:errors [{:type :t.actions.errors/not-in-workflow-roster
+                     :users invalid}]})))))
+
 (defn- invalid-catalogue-item-error [catalogue-item-id {:keys [get-catalogue-item]}]
   (cond
     (not get-catalogue-item) {:errors [{:type :missing-injection :injection :get-catalogue-item}]}
@@ -391,6 +401,7 @@
   [cmd application injections]
   (or (must-not-be-empty cmd :deciders)
       (invalid-users-errors (:deciders cmd) injections)
+      (invalid-workflow-recipients application :deciders (:deciders cmd) injections)
       (add-comment-and-attachments cmd application injections
                                    {:event/type :application.event/decision-requested
                                     :application/request-id (UUID/randomUUID)
@@ -416,6 +427,7 @@
   [cmd application injections]
   (or (must-not-be-empty cmd :reviewers)
       (invalid-users-errors (:reviewers cmd) injections)
+      (invalid-workflow-recipients application :reviewers (:reviewers cmd) injections)
       (add-comment-and-attachments cmd application injections
                                    {:event/type :application.event/review-requested
                                     :application/request-id (UUID/randomUUID)
@@ -714,6 +726,9 @@
   (validate-command cmd) ; this is here mostly for tests, commands via the api are validated by compojure-api
   (or (invalid-user-error (:actor cmd) injections)
       (application-not-found-error application cmd)
+      (when (#{:application.command/request-review :application.command/request-decision
+               :application.command/invite-reviewer :application.command/invite-decider} (:type cmd))
+        (forbidden-error application cmd))
       (let [result (-> cmd
                        (find-users injections)
                        (command-handler application injections)

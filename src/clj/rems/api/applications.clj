@@ -11,8 +11,10 @@
             [rems.service.users]
             [rems.api.util :as api-util :refer [extended-logging]] ; required for route :roles
             [rems.application.schema :as application-schema]
+            [rems.auth.util]
             [rems.common.roles :refer [+admin-read-roles+]]
             [rems.db.applications]
+            [rems.db.workflow]
             [rems.pdf :as pdf]
             [rems.schema-base :as schema-base]
             [rems.text :as text]
@@ -110,8 +112,20 @@
      :errors [{:type :t.actions.errors/invalid-token :token invitation-token}]}))
 
 (defn get-applicants [] (rems.service.users/get-users))
-(defn get-reviewers [] (rems.service.users/get-users))
-(defn get-deciders [] (rems.service.users/get-users))
+(defn- get-workflow-recipients [application-id role]
+  (if-not application-id
+    (rems.service.users/get-users)
+    (let [application (rems.db.applications/get-application-for-user (getx-user-id) application-id)]
+      (when-not (contains? (:application/roles application) :handler)
+        (rems.auth.util/throw-forbidden))
+      (let [workflow (rems.db.workflow/get-workflow (get-in application [:application/workflow :workflow/id]))
+            roster (get-in workflow [:workflow role])]
+        (if (seq roster)
+          (into [] (keep (comp rems.service.users/get-user :userid)) roster)
+          (rems.service.users/get-users))))))
+
+(defn get-reviewers [application-id] (get-workflow-recipients application-id :reviewers))
+(defn get-deciders [application-id] (get-workflow-recipients application-id :deciders))
 
 (def my-applications-api
   (context "/my-applications" []
@@ -180,8 +194,9 @@
     (GET "/reviewers" []
       :summary "Available reviewers"
       :roles #{:handler}
+      :query-params [{application-id :- (describe s/Int "Filter by the application's reviewer list. When omitted, return all users.") nil}]
       :return Reviewers
-      (ok (get-reviewers)))
+      (ok (get-reviewers application-id)))
 
     (GET "/export" []
       :summary "Export all submitted applications of a given form as CSV"
@@ -201,8 +216,9 @@
     (GET "/deciders" []
       :summary "Available deciders"
       :roles #{:handler}
+      :query-params [{application-id :- (describe s/Int "Filter by the application's decider list. When omitted, return all users.") nil}]
       :return Deciders
-      (ok (get-deciders)))
+      (ok (get-deciders application-id)))
 
     (GET "/attachment/:attachment-id" []
       :summary "Get an attachment"

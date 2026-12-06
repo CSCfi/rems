@@ -1,5 +1,6 @@
 (ns rems.service.workflow
-  (:require [rems.application.schema :as application-schema]
+  (:require [medley.core :refer [update-existing]]
+            [rems.application.schema :as application-schema]
             [rems.common.util :refer [apply-filters]]
             [rems.db.applications]
             [rems.db.form]
@@ -35,6 +36,8 @@
                :commands invalid}]}))
 
 (defn create-workflow! [{:keys [anonymize-handling
+                                reviewers
+                                deciders
                                 disable-commands
                                 forms
                                 handlers
@@ -47,6 +50,8 @@
                          :as cmd}]
   (util/check-allowed-organization! organization)
   (or (invalid-users-error handlers)
+      (invalid-users-error reviewers)
+      (invalid-users-error deciders)
       (invalid-forms-error forms)
       (invalid-licenses-error licenses)
       (invalid-disable-commands-error disable-commands)
@@ -55,6 +60,8 @@
          :id id})))
 
 (defn edit-workflow! [{:keys [anonymize-handling
+                              reviewers
+                              deciders
                               disable-commands
                               handlers
                               id
@@ -68,6 +75,8 @@
     (when organization
       (util/check-allowed-organization! organization))
     (or (invalid-users-error handlers)
+        (invalid-users-error reviewers)
+        (invalid-users-error deciders)
         (invalid-disable-commands-error disable-commands)
         (do
           (rems.db.workflow/edit-workflow! (update cmd :licenses #(map :license/id %)))
@@ -102,6 +111,8 @@
     (-> workflow
         rems.db.organizations/join-organization
         (update-in [:workflow :handlers] (partial mapv rems.db.users/join-user))
+        (update :workflow update-existing :reviewers (partial mapv rems.db.users/join-user))
+        (update :workflow update-existing :deciders (partial mapv rems.db.users/join-user))
         (update-in [:workflow :forms] (partial mapv enrich-workflow-form))
         (update-in [:workflow :licenses] (partial mapv enrich-workflow-license)))))
 

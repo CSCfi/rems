@@ -146,6 +146,8 @@
         anonymize-handling (get-in workflow [:workflow :anonymize-handling])
         handlers (for [handler (get-in workflow [:workflow :handlers])]
                    (enrich-user handler))
+        reviewers (some->> (get-in workflow [:workflow :reviewers]) (map enrich-user))
+        deciders (some->> (get-in workflow [:workflow :deciders]) (map enrich-user))
         forms (get-in workflow [:workflow :forms])
         licenses (get-in workflow [:workflow :licenses])]
     [collapsible/component
@@ -162,6 +164,10 @@
                   [inline-info-field (text :t.administration/anonymize-handling) [readonly-checkbox {:value true}]])
                 [inline-info-field (text :t.administration/active) [readonly-checkbox {:value active?}]]
                 [inline-info-field (text :t.create-workflow/handlers) (str/join ", " (map :display handlers))]
+                [inline-info-field (text :t.create-workflow/reviewers)
+                 (if (seq reviewers) (str/join ", " (map :display reviewers)) (text :t.create-workflow/unrestricted-roster))]
+                [inline-info-field (text :t.create-workflow/deciders)
+                 (if (seq deciders) (str/join ", " (map :display deciders)) (text :t.create-workflow/unrestricted-roster))]
                 [inline-info-field (text :t.administration/forms) (if (seq forms)
                                                                     [render-forms forms]
                                                                     (text :t.administration/no-forms))]

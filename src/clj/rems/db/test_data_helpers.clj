@@ -210,6 +210,8 @@
                    :handlers (or handlers
                                  (do (create-user! (get +fake-user-data+ "developer"))
                                      ["developer"]))
+                   :reviewers (:reviewers command)
+                   :deciders (:deciders command)
                    :licenses (mapv (fn [id] {:license/id id}) licenses)
                    :disable-commands disable-commands
                    :voting voting

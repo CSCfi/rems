@@ -13,6 +13,8 @@
 (s/defschema WorkflowBody
   {:type (apply s/enum application-util/workflow-types)
    :handlers [s/Str]
+   (s/optional-key :reviewers) [s/Str]
+   (s/optional-key :deciders) [s/Str]
    (s/optional-key :forms) [{:form/id s/Num}]
    (s/optional-key :licenses) [s/Int]
    (s/optional-key :disable-commands) [schema-base/DisableCommandRule]
@@ -40,7 +42,11 @@
      :workflow (-> {:type (:type workflow)
                     :handlers handlers
                     :licenses licenses}
-                   (assoc-some :forms (:forms workflow)
+                   (assoc-some :reviewers (when-some [ids (:reviewers workflow)]
+                                            (mapv (fn [id] {:userid id}) ids))
+                               :deciders (when-some [ids (:deciders workflow)]
+                                           (mapv (fn [id] {:userid id}) ids))
+                               :forms (:forms workflow)
                                :disable-commands (not-empty (:disable-commands workflow))
                                :voting (:voting workflow)
                                :anonymize-handling (:anonymize-handling workflow)
@@ -58,6 +64,8 @@
                                   (index-by [:id])))}))
 
 (defn create-workflow! [{:keys [anonymize-handling
+                                reviewers
+                                deciders
                                 disable-commands
                                 forms
                                 handlers
@@ -74,7 +82,9 @@
                                      :handlers handlers
                                      :forms forms
                                      :licenses licenses}
-                                    (assoc-some :anonymize-handling anonymize-handling
+                                    (assoc-some :reviewers reviewers
+                                                :deciders deciders
+                                                :anonymize-handling anonymize-handling
                                                 :disable-commands (seq disable-commands)
                                                 :processing-states (seq processing-states)
                                                 :voting voting)))}
@@ -101,6 +111,8 @@
     #{}))
 
 (defn edit-workflow! [{:keys [anonymize-handling
+                              reviewers
+                              deciders
                               disable-commands
                               handlers
                               id
@@ -111,6 +123,8 @@
   (assert (some? id))
   (let [wf (cache/lookup! workflow-cache id)
         old-handlers (mapv :userid (get-in wf [:workflow :handlers]))
+        old-reviewers (some->> (get-in wf [:workflow :reviewers]) (mapv :userid))
+        old-deciders (some->> (get-in wf [:workflow :deciders]) (mapv :userid))
         old-licenses (mapv :license/id (get-in wf [:workflow :licenses]))
         new-wf {:id id
                 :organization (or (:organization/id organization)
@@ -122,7 +136,9 @@
                                (assoc :handlers (or handlers old-handlers)
                                       :licenses old-licenses
                                       :voting voting)
-                               (assoc-some :anonymize-handling anonymize-handling
+                               (assoc-some :reviewers (or reviewers old-reviewers)
+                                           :deciders (or deciders old-deciders)
+                                           :anonymize-handling anonymize-handling
                                            :disable-commands disable-commands
                                            :processing-states processing-states)))}]
     (db/edit-workflow! (update new-wf :workflow json/generate-string))
