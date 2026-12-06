@@ -33,6 +33,7 @@
             [rems.actions.vote :refer [vote-action-button vote-form votes-summary]]
             [rems.application-list :as application-list]
             [rems.administration.duo :refer [duo-field duo-info-field]]
+            [rems.common.application-intro :refer [application-intros]]
             [rems.common.application-util :refer [accepted-licenses? can-see-everything? form-fields-editable? get-member-name is-handler? is-handling-user?]]
             [rems.attachment]
             [rems.atoms :as atoms :refer [document-title external-link file-download info-field make-empty-symbol readonly-checkbox success-symbol]]
@@ -1298,7 +1299,11 @@
      [disabled-items-warning application])
    (when (can-see-everything? application) ; XXX: should these be shown only to handling users?
      [blacklist-warning application])
-   (text :t.applications/intro)
+   (if-let [intros (application-intros (:application-intro @rems.globals/config)
+                                       (:application/resources application)
+                                       @rems.config/current-language)]
+     (into [:<>] intros)
+     (text :t.applications/intro))
    [:div.row
     [:div.col-lg-8.application-content.spaced-vertically-5
      [application-state {:application application

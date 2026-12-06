@@ -437,6 +437,26 @@
  :application-list-hidden-columns []
 
  :show-resources-section true ; should resources section be shown in the application UI
+
+ ;; Optional override for the application page intro text.
+ ;; Falls back to the :t.applications/intro translation when nothing matches the current language.
+ ;; Values are strings or hiccup vectors, same as translations.
+ ;;
+ ;; One intro for every application, keyed by language:
+ ;; :application-intro {:en [:div.intro [:p "Custom application instructions."]]
+ ;;                     :fi [:div.intro [:p "Mukautetut hakuohjeet."]]}
+ ;;
+ ;; Per resource, keyed by resource external id (resid). A resource maps to a named
+ ;; intro in :intros (so several resources can share one) or to an inline language map.
+ ;; Resources without their own intro (or without it in the current language) use :default.
+ ;; An application with several resources shows each distinct intro once.
+ ;; :application-intro {:default {:en [:div.intro [:p "General instructions."]]}
+ ;;                     :intros {:restricted {:en [:div.intro [:p "Instructions for restricted resources."]]}}
+ ;;                     :resources {"urn:example:1" :restricted
+ ;;                                 "urn:example:2" :restricted
+ ;;                                 "urn:example:3" {:en "Instructions for this resource only."}}}
+ :application-intro nil
+
  :show-attachment-zip-action true ; should the attachment download be shown in the application actions UI
  :show-pdf-action true ; should PDF button be shown in the application actions UI
  :enable-handler-emails true ; should notification emails be sent to the handlers. Invitation emails and requests will be sent regardless, reminders are also sent if configured.
