@@ -1037,7 +1037,7 @@
 
 (defn- action-buttons [application]
   (let [application-id (:application/id application)
-        allowed? (:application/permissions application)
+        permissions (:application/permissions application)
         commands-and-actions (concat
                               (when-not (:enable-autosave @rems.globals/config)
                                 ;; no explicit command for :application.command/save-draft when autosave
@@ -1045,16 +1045,16 @@
 
                               [:application.command/submit [submit-button]
                                :application.command/return [return-action-button]
-                               :application.command/request-review (if (allowed? :application.command/invite-reviewer)
+                               :application.command/request-review (if (contains? permissions :application.command/invite-reviewer)
                                                                      [request-review-dropdown application-id]
                                                                      [request-review-action-button application-id])
-                               :application.command/invite-reviewer (when-not (allowed? :application.command/request-review)
+                               :application.command/invite-reviewer (when-not (contains? permissions :application.command/request-review)
                                                                       [invite-reviewer-action-button])
                                :application.command/review [review-action-button]
-                               :application.command/request-decision (if (allowed? :application.command/invite-decider)
+                               :application.command/request-decision (if (contains? permissions :application.command/invite-decider)
                                                                        [request-decision-dropdown application-id]
                                                                        [request-decision-action-button application-id])
-                               :application.command/invite-decider (when-not (allowed? :application.command/request-decision)
+                               :application.command/invite-decider (when-not (contains? permissions :application.command/request-decision)
                                                                      [invite-decider-action-button])
                                :application.command/decide [decide-action-button]
                                :application.command/remark [remark-action-button]
@@ -1072,7 +1072,7 @@
                                :application.command/change-processing-state [change-processing-state-action-button]])]
 
     (-> (for [[command action] (partition 2 commands-and-actions)
-              :when (contains? (:application/permissions application) command)]
+              :when (contains? permissions command)]
           action)
 
         (concat [(when (:show-pdf-action @rems.globals/config) [pdf-button (:application/id application)])
