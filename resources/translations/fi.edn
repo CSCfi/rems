@@ -28,6 +28,7 @@
             :delete-intro [:div.intro [:p "Haluatko pysyvästi poistaa tämän hakemusluonnoksen?"]]
             :download-pdf "Lataa PDF"
             :errors {:duplicate-id "Tunnus on jo käytössä."
+                     :not-in-workflow-roster "Valittu käyttäjä ei kuulu työnkulun luetteloon. Päivitä hakemus ja yritä uudelleen."
                      :invalid-token [:div [:p "Hakemukseen liittyminen epäonnistui."] [:p "Tarkista kutsukoodi " [:code "%1"]]]
                      :licenses-not-accepted "Käyttöehtoja ei ole hyväksytty."
                      :organization-does-not-exist "Organisaatiota \"%1\" ei ole olemassa"
@@ -400,6 +401,10 @@
                     :resid "Resurssin tunniste"
                     :resid-placeholder "urn:test:fi:some-uuid"}
   :create-workflow {:anonymize-handling-explanation "Voit piilottaa hakemuksen käsittelijöiden henkilökohtaiset tunnistetiedot (kuten nimen ja sähköpostiosoitteen) hakijoilta."
+                    :reviewers "Katselmoijat"
+                    :deciders "Päättäjät"
+                    :roster-explanation "Jätä luettelo tyhjäksi, jotta käsittelijät voivat lähettää pyynnön kenelle tahansa."
+                    :unrestricted-roster "Pyyntö voidaan lähettää kenelle tahansa"
                     :create-new-processing-state "Uusi alitila"
                     :create-new-rule "Uusi sääntö"
                     :decider-workflow "Päättäjätyövuo"

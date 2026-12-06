@@ -1,6 +1,6 @@
 (ns rems.actions.invite-decider-reviewer
   (:require [re-frame.core :as rf]
-            [rems.actions.components :refer [action-attachment action-link action-form-view command! comment-field email-field name-field perform-action-button]]
+            [rems.actions.components :refer [action-attachment action-button action-link action-form-view command! comment-field email-field name-field perform-action-button]]
             [rems.flash-message :as flash-message]
             [rems.text :refer [text]]))
 
@@ -63,6 +63,16 @@
   [action-link {:id reviewer-form-id
                 :text (text :t.actions/request-review-dropdown-via-email)
                 :on-click #(rf/dispatch [::open-form reviewer-form-id])}])
+
+(defn invite-decider-action-button []
+  [action-button {:id decider-form-id
+                  :text (text :t.actions/request-decision-via-email)
+                  :on-click #(rf/dispatch [::open-form decider-form-id])}])
+
+(defn invite-reviewer-action-button []
+  [action-button {:id reviewer-form-id
+                  :text (text :t.actions/request-review-via-email)
+                  :on-click #(rf/dispatch [::open-form reviewer-form-id])}])
 
 (defn invite-decider-view
   [{:keys [application-id on-send disabled]}]

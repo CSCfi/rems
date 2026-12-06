@@ -17,6 +17,7 @@
   - The decider workflow is a restricted version of the dynamic workflow. It only lets a decider approve or reject the application.
   - The master workflow contains all possible commands and their interactions. Other workflows are produced from the master workflow
   by filtering the available commands. The master workflow is not accessible in a production installation of REMS.
+  - See [Creating a workflow](../manual/owner.md#2-create-a-workflow) for reviewer and decider lists.
 - form: an instance of a form template that an applicant fills in when applying for a catalogue item
 - form template: the definition of a form including fields and their relationships
 - licenses: the applicant must accept a number of licenses when making an application

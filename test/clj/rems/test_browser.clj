@@ -1685,6 +1685,8 @@
                 "Title" (btu/context-getx :workflow-title)
                 "Type" "Master workflow"
                 "Handlers" "Invited Person Name (invite-person-id@example.com)"
+                "Reviewers" "Anyone can be requested"
+                "Deciders" "Anyone can be requested"
                 "Active" true
                 "Forms" "No forms"
                 "Licenses" "No licenses"}
@@ -1720,6 +1722,47 @@
               "was redirected to catalogue")
           (is (btu/eventually-visible? {:fn/has-text "Accepting the invitation failed"}))
           (btu/screenshot "someone-else-cannot-use-the-link"))))))
+
+(deftest test-review-picker-uses-current-application
+  (let [make-application (fn [reviewer]
+                           (let [workflow (test-helpers/create-workflow! {:handlers ["developer"] :reviewers [reviewer]})
+                                 catalogue (test-helpers/create-catalogue-item! {:workflow-id workflow})
+                                 application (test-helpers/create-application! {:actor "alice" :catalogue-item-ids [catalogue]})]
+                             (test-helpers/submit-application {:application-id application :actor "alice"})
+                             application))
+        first-app (make-application "carl")
+        second-app (make-application "handler")
+        picker :request-review-users
+        options #(btu/js-execute "return Array.from(document.querySelectorAll('#actions-request-review .dropdown-select__option'), node => node.textContent);")]
+    (btu/with-postmortem
+      (login-as "developer")
+      (go-to-application first-app)
+      (btu/scroll-and-click :request-review-action-button)
+      (btu/wait-enabled picker)
+      (btu/scroll-and-click picker)
+      (is (= ["Carl Reviewer (carl@example.com)"] (options)))
+      (go-to-actions)
+      (btu/scroll-and-click {:tag :a :href (str "/application/" second-app)})
+      (btu/wait-page-loaded)
+      (btu/js-execute "
+        const open = XMLHttpRequest.prototype.open;
+        const send = XMLHttpRequest.prototype.send;
+        XMLHttpRequest.prototype.open = function (method, url, ...args) {
+          this.deferReviewerRequest = url.includes('/api/applications/reviewers');
+          return open.call(this, method, url, ...args);
+        };
+        XMLHttpRequest.prototype.send = function (...args) {
+          if (!this.deferReviewerRequest) return send.apply(this, args);
+          window.sendReviewersRequest = () => send.apply(this, args);
+        };")
+      (btu/scroll-and-click :request-review-action-button)
+      (btu/wait-predicate #(btu/js-execute "return !!window.sendReviewersRequest;"))
+      (is (btu/eventually-visible? {:css "#actions-request-review .dropdown-select--is-disabled"}))
+      (is (btu/disabled? :request-review-button))
+      (btu/js-execute "window.sendReviewersRequest();")
+      (btu/wait-enabled picker)
+      (btu/scroll-and-click picker)
+      (is (= ["Hannah Handler (handler@example.com)"] (options))))))
 
 (deftest test-invite-reviewer
   (testing "create test data"
@@ -2109,6 +2152,8 @@
               "Title" (btu/context-getx :workflow-name)
               "Type" "Default workflow"
               "Handlers" "Hannah Handler (handler@example.com)"
+              "Reviewers" "Anyone can be requested"
+              "Deciders" "Anyone can be requested"
               "Forms" "No forms"
               "Licenses" "No licenses"
               "Active" true}
@@ -3728,6 +3773,8 @@
             :fn/text "The handler does not have the authority to approve or reject, but only a separate decider has."}))
       (select-option "Handlers" "handler")
       (select-option "Handlers" "carl")
+      (select-option "Reviewers (optional)" "carl")
+      (select-option "Deciders (optional)" "handler")
       (select-option "Forms" "Simple form")
       (select-option "Licenses" "General Terms of Use")
       (btu/screenshot "test-workflow-create-edit-1")
@@ -3742,6 +3789,8 @@
               "Title" (btu/context-getx :workflow-title)
               "Type" "Decider workflow"
               "Handlers" "Carl Reviewer (carl@example.com), Hannah Handler (handler@example.com)"
+              "Reviewers" "Carl Reviewer (carl@example.com)"
+              "Deciders" "Hannah Handler (handler@example.com)"
               "Forms" "Simple form"
               "Licenses" "General Terms of Use"
               "Active" true}
@@ -3754,8 +3803,9 @@
       (select-option "Organization" "Default")
       (fill-form-field "Title" " v2") ;; fill-form-field appends text to existing value
       (is (btu/disabled? :type-default)) ;; can't change type
-      ;; removing an item is hard to script reliably, so let's just add one
       (select-option "Handlers" "reporter")
+      (remove-option "Reviewers (optional)" "Carl Reviewer")
+      (remove-option "Deciders (optional)" "Hannah Handler")
       (is (= "Simple form" (btu/get-element-text {:tag :div :id :workflow-forms}))) ; readonly field
       (is (= "General Terms of Use" (btu/get-element-text {:tag :div :id :workflow-licenses}))) ; readonly field
       (btu/screenshot "test-workflow-create-edit-4")
@@ -3770,6 +3820,8 @@
               "Title" (str (btu/context-getx :workflow-title) " v2")
               "Type" "Decider workflow"
               "Handlers" "Carl Reviewer (carl@example.com), Hannah Handler (handler@example.com), Reporter (reporter@example.com)"
+              "Reviewers" "Anyone can be requested"
+              "Deciders" "Anyone can be requested"
               "Forms" "Simple form"
               "Licenses" "General Terms of Use"
               "Active" true}
