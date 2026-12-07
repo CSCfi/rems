@@ -94,24 +94,24 @@
       :client-id client-id
       :user-id user-id}
      ;; command data
-     (if existing-client-state ; NB: this means the first request returns immediately
+     (if existing-client-state ; NB: this means the first request returns immediately, the next polls the queue until timeout
        (when-some [message (.poll queue queue-poll-timeout-seconds TimeUnit/SECONDS)]
          ;; subscribed application has been updated
          (when (:application-update message)
-           {:status :updated
-            :application-update (let [{:keys [application command]} (:application-update message)]
-                                  (merge
+           (let [{:keys [application command]} (:application-update message)]
+             {:status :updated
+              :application-update (merge
                                    ;; always provide id and update clients
                                    {:application-id application-id
                                     :clients (get-application-subscribed-clients application-id)}
                                    ;; if command happened
                                    (when (and application command)
-                                     (merge (if (= :application.command/save-draft  (:type command))
-                                              (let [personalized-application (applications/personalize-application-for-user user-id application)]
-                                                (merge {:field-values (mapv #(select-keys % [:form :field :value]) (:field-values command))}
-                                                       (when-let [attachments (:application/attachments personalized-application)]
-                                                         {:application/attachments attachments})))
-                                              {:full-reload false})))))}))
+                                     (if (= :application.command/save-draft (:type command))
+                                       (let [personalized-application (applications/personalize-application-for-user user-id application)]
+                                         (merge {:field-values (mapv #(select-keys % [:form :field :value]) (:field-values command))}
+                                                (when-let [attachments (:application/attachments personalized-application)]
+                                                  {:application/attachments attachments})))
+                                       {:full-reload false})))})))
        ;; initial request to an application returns base info
        (when application-id
          {:status :updated
