@@ -65,7 +65,6 @@
 
 (defn rollback-db-fixture [f]
   (reset-caches!)
-  (db/with-transaction [db/*db* {:isolation :serializable
-                                 :rollback-only true}]
+  (db/with-transaction [db/*db* {:rollback-only true}]
     (f))
   (save-cache-statistics!))

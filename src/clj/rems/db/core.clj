@@ -15,9 +15,9 @@
 
 (defmacro with-transaction
   "Run a conman transaction with the nested-transaction behavior REMS expects."
-  [[conn & opts] & body]
+  [[conn opts] & body]
   `(binding [next.jdbc.transaction/*nested-tx* :ignore]
-     (conman/with-transaction [~conn ~@opts]
+     (conman/with-transaction [~conn (merge ~opts {:isolation :serializable})]
        ~@body)))
 
 ;; See docs/architecture/010-transactions.md

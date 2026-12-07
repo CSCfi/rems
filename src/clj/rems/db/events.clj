@@ -103,7 +103,7 @@
 
 (defn reload-event-cache! []
   (log/info "Reloading low level event cache")
-  (let [events (db/with-transaction [db/*db* {:isolation :serializable}]
+  (let [events (db/with-transaction [db/*db*]
                  ;; Keep the lock until the event snapshot has been read.
                  (try
                    (jdbc/execute! db/*db* ["LOCK TABLE application_event IN SHARE ROW EXCLUSIVE MODE"])

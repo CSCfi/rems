@@ -44,7 +44,7 @@
 (def ^:dynamic *fail-on-process-manager-errors* false)
 
 (defn command! [cmd]
-  (db/with-transaction [db/*db* {:isolation :serializable}]
+  (db/with-transaction [db/*db*]
     ;; Use locks to prevent multiple commands being executed in parallel.
     ;; Serializable isolation level will already avoid anomalies, but produces
     ;; lots of transaction conflicts when there is contention. This lock

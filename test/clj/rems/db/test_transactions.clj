@@ -23,6 +23,16 @@
   (rems.db.users/add-user! "user" {})
   "user")
 
+(deftest test-with-transaction-uses-serializable-isolation
+  (testing "without options"
+    (db/with-transaction [db/*db*]
+      (is (= java.sql.Connection/TRANSACTION_SERIALIZABLE
+             (.getTransactionIsolation ^java.sql.Connection db/*db*)))))
+  (testing "even when given another isolation level"
+    (db/with-transaction [db/*db* {:isolation :read-committed}]
+      (is (= java.sql.Connection/TRANSACTION_SERIALIZABLE
+             (.getTransactionIsolation ^java.sql.Connection db/*db*))))))
+
 (deftest test-failed-inner-transaction-aborts-outer-transaction
   (let [existing-prefixes (set (map :prefix (db/get-external-ids {})))
         prefix (first (remove existing-prefixes (map str (range 1000 10000))))
@@ -119,8 +129,7 @@
             write-event (fn [_writer-id app-id x]
                           (try
                             ;; same as transaction middleware
-                            (db/with-transaction [db/*db* {:isolation :serializable
-                                                           :read-only false}]
+                            (db/with-transaction [db/*db* {:read-only false}]
                               (let [result (test-helpers/command!
                                             {:type :application.command/save-draft
                                              :application-id app-id
@@ -133,16 +142,14 @@
                                 (throw e)))))
             read-app-events (fn [app-id]
                               ;; same as transaction middleware
-                              (db/with-transaction [db/*db* {:isolation :serializable
-                                                             :read-only true}]
+                              (db/with-transaction [db/*db* {:read-only true}]
                                 (let [events (rems.db.events/get-application-events app-id)]
                                   (assert (every? (comp number? :event/id) events))
                                   {::app-id app-id
                                    ::events events})))
             read-all-events (fn [_reader-id]
                               ;; same as transaction middleware
-                              (db/with-transaction [db/*db* {:isolation :serializable
-                                                             :read-only true}]
+                              (db/with-transaction [db/*db* {:read-only true}]
                                 {::events (rems.db.events/get-all-events-since 0)}))
             cache-invalidater (fn []
                                 (rems.db.events/reload-event-cache!))

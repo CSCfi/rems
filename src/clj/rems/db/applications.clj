@@ -31,7 +31,7 @@
 ;;; Creating applications
 
 (defn- allocate-external-id! [prefix]
-  (db/with-transaction [rems.db.core/*db* {:isolation :serializable}]
+  (db/with-transaction [db/*db*]
     ;; avoid conflicts due to serializable isolation; otherwise this transaction would need retry logic
     (jdbc/execute! db/*db* ["LOCK TABLE external_application_id IN SHARE ROW EXCLUSIVE MODE"])
     (let [all (db/get-external-ids {:prefix prefix})
