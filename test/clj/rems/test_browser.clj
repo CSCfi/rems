@@ -9,22 +9,17 @@
 
   NB: Don't use etaoin directly but use it from the `browser-test-util` library that removes the need to pass the driver."
   (:require [clj-http.client :as http]
-            [clojure.pprint :as pp]
             [clojure.set :as set]
             [clojure.string :as str]
             [clojure.test :refer [compose-fixtures deftest is testing
                                   use-fixtures]]
-            [clojure.tools.logging.readable :as logr]
-            [etaoin.api :as et]
-            [etaoin.keys]
             [matcher-combinators.matchers :as m]
             [matcher-combinators.test]
             [medley.core :refer [find-first]]
             [mount.core :as mount]
-            [rems.api.testing :refer [standalone-fixture]]
+            [rems.api.testing :refer [api-response read-ok-body standalone-fixture]]
             [rems.browser-test-util :as btu]
             [rems.common.util :refer [getx not-blank]]
-            [rems.concurrency :as concurrency]
             [rems.config]
             [rems.db.api-key]
             [rems.db.applications]
@@ -46,6 +41,7 @@
             [rems.service.resource]
             [rems.service.test-data :as test-data]
             [rems.service.workflow]
+            [rems.subscriptions]
             [rems.testing-util :refer [with-fake-login-users with-user]]
             [rems.text :refer [localize-time text with-language]]
             [rems.user-simulator]))
@@ -4627,86 +4623,83 @@
                 "/catalogue"]
                (btu/js-execute "return window.test_navigations;")))))))
 
+(defn get-long-poll [application-id userid client-id]
+  (with-redefs [rems.subscriptions/queue-poll-timeout-seconds 2]
+    (api-response :get
+                  "/api/subscriptions/long-poll"
+                  nil
+                  test-data/+test-api-key+
+                  userid
+                  {:application-id application-id
+                   :client-id client-id})))
 
-(def thread-pool (atom nil))
+(defn post-focus [application-id userid client-id form-id field-id]
+  (api-response :post
+                (str "/api/applications/" application-id "/focus")
+                {:client-id client-id
+                 :application-id application-id
+                 :form-id form-id
+                 :field-id field-id}
+                test-data/+test-api-key+
+                userid
+                nil))
 
-(defn submit-all! [& fns]
-  (let [pool (or @thread-pool
-                 (reset! thread-pool (concurrency/cached-thread-pool {:thread-prefix "test-multiplayer"})))]
-    (concurrency/submit! pool fns)))
+(defn poll-as [userid]
+  (read-ok-body (get-long-poll (btu/context-getx :application-id)
+                               userid
+                               (getx {"frank" (btu/context-getx :frank-client-id)
+                                      "alice" (btu/context-getx :alice-client-id)}
+                                     userid))))
 
-(def task-counter (atom 0))
+(defn poll-until-consumed
+  "Poll `userid`'s message queue until it's fully consumed (server responds with `all-quiet`)"
+  [userid]
+  (into []
+        (halt-when (comp #{"all-quiet"} :status)
+                   (fn [messages _all-quiet]
+                     messages))
+        (repeatedly #(poll-as userid))))
 
-(defn create-task
-  [{:keys [test-fns user-id application-id driver-mode]
-    :as opts}]
-  (logr/info #'create-task "with opts" opts)
-  (binding [btu/*test-context* (atom (assoc (btu/create-test-context)
-                                            :url (btu/get-server-url)))
-            btu/screenshot (constantly nil)
-            btu/screenshot-element (constantly nil)
-            btu/check-axe (constantly nil)
-            btu/postmortem-handler (constantly nil)]
-    (bound-fn execute-multiplayer-task []
-      (try
-        (logr/info "Multiplayer thread starting")
-        (btu/init-driver! :chrome
-                          (btu/get-server-url)
-                          driver-mode) ;; pass on `:development` mode if set, otherwise use headless
-        (btu/context-assoc! :user-id user-id
-                            :application-id application-id)
-        (Thread/sleep (+ 200 (rand-int 300)))
-        (login-as (btu/context-getx :user-id))
-        (go-to-application (btu/context-getx :application-id))
-        (logr/info "Running test as" (btu/context-getx :user-id) ", application id" (btu/context-getx :application-id))
-        (doseq [f test-fns
-
-                :let [ff (var-get f)]]
-          (ff))
-        (catch InterruptedException e
-          (.interrupt (Thread/currentThread))
-          (logr/info e "Multiplayer thread interrupted"))
-        (catch Throwable t
-          (logr/error t "Internal error" (with-out-str
-                                           (pp/pprint (merge {::context @(btu/test-ctx)}
-                                                             (ex-data t))))))
-        (finally
-          (logr/info "Multiplayer thread shutting down")
-          (some-> (btu/get-driver)
-                  et/stop-driver))))))
-
-(defn fill-title-field []
-  (fill-form-field "Application title field" "This is Alice."))
-
-(defn view-application []
-  (logr/info "viewing application")
-  (btu/wait-page-loaded)
-  (is (btu/eventually-visible? {:fn/has-string "Frank joined to the application."})))
-
-(deftest test-multiplayer-parallel
-  (let [frank (get test-users/+fake-user-data+ "frank")
-        form-id (test-data/create-all-field-types-example-form!
-                 "owner"
-                 {:organization/id "nbn"}
-                 "Example form with all field types" {:en "Example form with all field types"
-                                                      :fi "Esimerkkilomake kaikin kenttätyypein"
-                                                      :sv "Exempelblankett med alla fälttyper"})
-        catalogue-item (test-helpers/create-catalogue-item! {:form-id form-id :organization {:organization/id "nbn"}})
-        application-id (test-helpers/create-application! {:actor "alice" :catalogue-item-ids [catalogue-item]})]
+(deftest test-multiplayer
+  (reset! rems.subscriptions/subscribers-a nil) ; reset any clients before running the tests
+  (btu/context-assoc! :form-id
+                      (test-data/create-all-field-types-example-form!
+                       "owner"
+                       {:organization/id "nbn"}
+                       "Example form with all field types" {:en "Example form with all field types"
+                                                            :fi "Esimerkkilomake kaikin kenttätyypein"
+                                                            :sv "Exempelblankett med alla fälttyper"}))
+  (btu/context-assoc! :application-id
+                      (test-helpers/create-application! {:actor "alice"
+                                                         :catalogue-item-ids [(test-helpers/create-catalogue-item!
+                                                                               {:form-id (btu/context-getx :form-id)
+                                                                                :organization {:organization/id "nbn"}})]}))
+  (let [frank (get test-users/+fake-user-data+ "frank")]
     (test-helpers/create-user! frank)
     (test-helpers/invite-and-accept-member! {:actor "alice"
-                                             :application-id application-id
-                                             :member frank})
-    (btu/context-assoc! :application-id application-id))
-  (testing "when Alice is editing"
-    (let [do-as (fn [as-user & test-fns]
-                  (create-task {:application-id (btu/context-getx :application-id)
-                                :driver-mode (btu/test-ctx :mode)
-                                :user-id as-user
-                                :test-fns test-fns}))]
-      (submit-all!
-       (do-as "frank" #'view-application)
-       (do-as "alice" #'view-application)))))
+                                             :application-id (btu/context-getx :application-id)
+                                             :member frank}))
+  (login-as "alice")
+  (go-to-application (btu/context-getx :application-id))
+  (btu/wait-page-loaded)
+  (is (btu/eventually-visible? {:fn/has-string "Frank Roleless joined to the application."}))
+  (btu/context-assoc! :alice-client-id (->> (rems.subscriptions/get-application-subscribed-clients (btu/context-getx :application-id))
+                                            (filter (comp #{"alice"} :userid :user))
+                                            (some :client-id)))
+  (btu/context-assoc! :frank-client-id (random-uuid))
 
-(defn stop! []
-  (some-> @thread-pool concurrency/shutdown-now!))
+  (testing "Frank inits client"
+    (is (match? [{:client-id (btu/context-getx :alice-client-id)}]
+                (rems.subscriptions/get-application-subscribed-clients (btu/context-getx :application-id)))
+        "only alice has a client right now")
+    (is (match? [{:status "updated"
+                  :user-id "frank"
+                  :client-id (str (btu/context-getx :frank-client-id))
+                  :application-update {:application-id (btu/context-getx :application-id)
+                                       :clients [{:user {:userid "alice"}}
+                                                 {:user {:userid "frank"}}]}}]
+                (poll-until-consumed "frank"))
+        "instantiates frank's client on first poll request")
+    (is (match? [{:client-id (btu/context-getx :alice-client-id)}
+                 {:client-id (btu/context-getx :frank-client-id)}]
+                (rems.subscriptions/get-application-subscribed-clients (btu/context-getx :application-id))))))
