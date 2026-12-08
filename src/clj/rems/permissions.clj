@@ -2,8 +2,8 @@
   (:require [clojure.core.memoize :refer [memo]]
             [clojure.set :as set]
             [clojure.test :refer [deftest is testing]]
-            [medley.core :refer [map-vals map-kv-vals]]
-            [rems.common.util :refer [conj-set dissoc-if-empty]]))
+            [medley.core :refer [map-vals]]
+            [rems.common.util :refer [dissoc-if-empty]]))
 
 (defn give-role-to-users [application role users]
   (assert (keyword? role) {:role role})
