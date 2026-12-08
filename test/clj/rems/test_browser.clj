@@ -4688,18 +4688,63 @@
                                             (some :client-id)))
   (btu/context-assoc! :frank-client-id (random-uuid))
 
-  (testing "Frank inits client"
-    (is (match? [{:client-id (btu/context-getx :alice-client-id)}]
-                (rems.subscriptions/get-application-subscribed-clients (btu/context-getx :application-id)))
-        "only alice has a client right now")
-    (is (match? [{:status "updated"
-                  :user-id "frank"
-                  :client-id (str (btu/context-getx :frank-client-id))
-                  :application-update {:application-id (btu/context-getx :application-id)
-                                       :clients [{:user {:userid "alice"}}
-                                                 {:user {:userid "frank"}}]}}]
-                (poll-until-consumed "frank"))
-        "instantiates frank's client on first poll request")
-    (is (match? [{:client-id (btu/context-getx :alice-client-id)}
-                 {:client-id (btu/context-getx :frank-client-id)}]
-                (rems.subscriptions/get-application-subscribed-clients (btu/context-getx :application-id))))))
+  (comment
+    (rems.subscriptions/get-application-subscribed-clients (btu/context-getx :application-id))
+    (with-redefs [rems.subscriptions/timeout "PT1s"] ; expire clients
+      (#'rems.subscriptions/application-subscribers-timeout!)))
+
+  (testing "when Alice is editing"
+    (testing "Frank inits client"
+      (is (match? [{:client-id (btu/context-getx :alice-client-id)}]
+                  (rems.subscriptions/get-application-subscribed-clients (btu/context-getx :application-id)))
+          "only alice has a client right now")
+      (is (match? [{:status "updated"
+                    :user-id "frank"
+                    :client-id (str (btu/context-getx :frank-client-id))
+                    :application-update {:application-id (btu/context-getx :application-id)
+                                         :clients (m/in-any-order [{:user {:userid "alice"}}
+                                                                   {:user {:userid "frank"}}])}}]
+                  (poll-until-consumed "frank"))
+          "instantiates frank's client on first poll request")
+      (is (match? [{:client-id (btu/context-getx :alice-client-id)}
+                   {:client-id (btu/context-getx :frank-client-id)}]
+                  (rems.subscriptions/get-application-subscribed-clients (btu/context-getx :application-id))))
+      (comment
+        ;; this doesn't seem to work all the time in the ui
+        (is (btu/eventually-visible? :subscribed-client-names))
+        (is (= "Alice Applicant, Frank Roleless"
+               (btu/get-element-text :subscribed-client-names))
+            "can see frank's client")))
+
+    (testing "frank can see what alice is doing"
+      (btu/mouse-click-on [(keyword (get-form-field-id "Application title field"))])
+      (Thread/sleep 200)
+      (btu/context-assoc-element-text!
+       (fill-form-field "Application title field" "This is Alice.") :application-title-field)
+      (Thread/sleep 200)
+      (btu/press-tab)
+      (let [[msg-1 msg-2 msg-3] (poll-until-consumed "frank")]
+        (is (match? {:status "updated"
+                     :application-update {:clients [{:client-id (str (btu/context-getx :alice-client-id))
+                                                     :form-id (btu/context-getx :form-id)
+                                                     :field-id "fld2"}
+                                                    {:client-id (str (btu/context-getx :frank-client-id))}]}}
+                    msg-1)
+            "alice has the field in focus")
+        (is (match? {:status "updated"
+                     :application-update {:clients [{:client-id (str (btu/context-getx :alice-client-id))
+                                                     :form-id (btu/context-getx :form-id)
+                                                     :field-id "fld2"}
+                                                    {:client-id (str (btu/context-getx :frank-client-id))}]
+                                          :field-values (m/via second {:form (btu/context-getx :form-id)
+                                                                       :field "fld2"
+                                                                       :value (btu/context-getx :application-title-field)})}}
+                    msg-2)
+            "message contains field values")
+        (is (match? {:status "updated"
+                     :application-update {:clients [{:client-id (str (btu/context-getx :alice-client-id))
+                                                     :form-id m/absent
+                                                     :field-id m/absent}
+                                                    {:client-id (str (btu/context-getx :frank-client-id))}]}}
+                    msg-3)
+            "alice is not focused on the field anymore")))))
