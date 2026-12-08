@@ -1205,7 +1205,7 @@
         :title (text :t.form/clients)
         :always [:div
                  [:p (text :t.form/clients-intro)]
-                 [:p (interpose ", " client-names)]]}])))
+                 [:p {:id :subscribed-client-names} (interpose ", " client-names)]]}])))
 
 (defn- render-resource [resource]
   (let [config @rems.globals/config
