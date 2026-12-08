@@ -4708,13 +4708,7 @@
           "instantiates frank's client on first poll request")
       (is (match? [{:client-id (btu/context-getx :alice-client-id)}
                    {:client-id (btu/context-getx :frank-client-id)}]
-                  (rems.subscriptions/get-application-subscribed-clients (btu/context-getx :application-id))))
-      (comment
-        ;; this doesn't seem to work all the time in the ui
-        (is (btu/eventually-visible? :subscribed-client-names))
-        (is (= "Alice Applicant, Frank Roleless"
-               (btu/get-element-text :subscribed-client-names))
-            "can see frank's client")))
+                  (rems.subscriptions/get-application-subscribed-clients (btu/context-getx :application-id)))))
 
     (testing "frank can see what alice is doing"
       (btu/mouse-click-on [(keyword (get-form-field-id "Application title field"))])
@@ -4747,4 +4741,50 @@
                                                      :field-id m/absent}
                                                     {:client-id (str (btu/context-getx :frank-client-id))}]}}
                     msg-3)
-            "alice is not focused on the field anymore")))))
+            "alice is not focused on the field anymore"))))
+
+  (testing "when frank is editing"
+    (is (= {:success true}
+           (read-ok-body (post-focus (btu/context-getx :application-id) "frank" (btu/context-getx :frank-client-id) (btu/context-getx :form-id) "fld3")))
+        "frank takes focus")
+
+    (testing "alice gets notified"
+      (is (btu/eventually-visible? :subscribed-client-names)
+          "can see frank's client")
+      (is (= "Alice Applicant, Frank Roleless"
+             (btu/get-element-text :subscribed-client-names)))
+      (btu/wait-disabled (keyword (get-form-field-id "Text field")))
+      (is (= "true" (btu/get-element-attr (keyword (get-form-field-id "Text field")) :readonly))
+          "field is read-only for alice")
+      (btu/wait-visible {:id (keyword (str (get-form-field-id "Text field") "-other-editor-info"))})
+      (is (= "Frank Roleless is editing"
+             (btu/get-element-text {:id (keyword (str (get-form-field-id "Text field") "-other-editor-info"))}))
+          "alice can see frank focused on the field"))
+
+    (testing "alice can see what frank typed"
+      (test-helpers/command! {:actor "frank"
+                              :type :application.command/save-draft
+                              :application-id (btu/context-getx :application-id)
+                              :field-values [{:form (btu/context-getx :form-id)
+                                              :field "fld2"
+                                              :value (btu/context-getx :application-title-field)}
+                                             {:form (btu/context-getx :form-id)
+                                              :field "fld3"
+                                              :value "this is frank."}]})
+      (is (= "this is frank."
+             (btu/get-element-value (keyword (get-form-field-id "Text field")))))
+      (is (match? [{:value (btu/context-getx :application-title-field)}
+                   {:value "this is frank."}]
+                  (->> (rems.db.applications/get-application (btu/context-getx :application-id))
+                       :application/events
+                       last
+                       :application/field-values
+                       (filterv (comp #{"fld2" "fld3"} :field))))))
+
+    (testing "alice can see when frank is done"
+      (is (= {:success true}
+             (read-ok-body (post-focus (btu/context-getx :application-id) "frank" (btu/context-getx :frank-client-id) nil nil)))
+          "frank releases focus")
+      (btu/wait-invisible {:id (keyword (str (get-form-field-id "Text field") "-other-editor-info"))})
+      (btu/wait-enabled (keyword (get-form-field-id "Text field")))
+      (is (nil? (btu/get-element-attr (keyword (get-form-field-id "Text field")) :readonly))))))
