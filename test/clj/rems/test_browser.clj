@@ -13,12 +13,11 @@
             [clojure.string :as str]
             [clojure.test :refer [compose-fixtures deftest is testing
                                   use-fixtures]]
-            [etaoin.keys]
             [matcher-combinators.matchers :as m]
             [matcher-combinators.test]
             [medley.core :refer [find-first]]
             [mount.core :as mount]
-            [rems.api.testing :refer [standalone-fixture]]
+            [rems.api.testing :refer [api-response read-ok-body standalone-fixture]]
             [rems.browser-test-util :as btu]
             [rems.common.util :refer [getx not-blank]]
             [rems.config]
@@ -32,6 +31,7 @@
             [rems.db.user-settings]
             [rems.db.workflow]
             [rems.handler]
+            [rems.logging]
             [rems.main]
             [rems.service.application]
             [rems.service.catalogue]
@@ -41,8 +41,10 @@
             [rems.service.resource]
             [rems.service.test-data :as test-data]
             [rems.service.workflow]
+            [rems.subscriptions]
             [rems.testing-util :refer [with-fake-login-users with-user]]
-            [rems.text :refer [localize-time text with-language]]))
+            [rems.text :refer [localize-time text with-language]]
+            [rems.user-simulator]))
 
 (comment ; convenience for development testing
   (btu/init-driver! :chrome "http://localhost:3000/" :development))
@@ -1875,7 +1877,8 @@
     (testing "approve"
       (btu/scroll-and-click :approve-reject-action-button)
       (is (btu/eventually-visible? :comment-approve-reject))
-      (btu/fill-human :comment-approve-reject "this is a comment")
+      (btu/context-assoc-element-text!
+       (btu/fill-human :comment-approve-reject "this is a comment"))
       (set-date :approve-end "2100-05-06")
       (btu/scroll-and-click :approve)
       (btu/wait-predicate #(= "Approved" (btu/get-element-text :application-state))))
@@ -1884,7 +1887,7 @@
     (testing "event via api"
       (is (= {:application/id (btu/context-getx :application-id)
               :event/type "application.event/approved"
-              :application/comment "this is a comment"
+              :application/comment (btu/context-getx :comment-approve-reject)
               :entitlement/end "2100-05-06T23:59:59.000Z"
               :event/actor "developer"}
              (-> (get-application-from-api (btu/context-getx :application-id) "developer")
@@ -2202,6 +2205,10 @@
   (is (str/includes? (btu/get-element-text {:css ".alert-success"}) "Success")))
 
 (deftest test-create-catalogue-item
+  (test-helpers/create-user! {:userid "organization-owner1"
+                              :name "Organization Owner 1"
+                              :email "organization-owner1@example.com"
+                              :organizations [{:organization/id "Default"}]})
   (btu/with-postmortem
     (testing "create objects"
       (login-as "owner")
@@ -3218,7 +3225,7 @@
                     :let [column-id (keyword (format "columns-%s-key" i))
                           label-id (comp keyword (partial format "columns-%s-label-%s" i) name)]]
               (btu/scroll-and-click (field-component :add-column))
-              (btu/wait-visible (field-component column-id))
+              (btu/wait-visible (field-component (label-id :sv)))
               (btu/fill-human (field-component column-id) (format "table-column-%s" i))
               (btu/fill-human (field-component (label-id :en)) (format "Table column %s (EN)" i))
               (btu/fill-human (field-component (label-id :fi)) (format "Table column %s (FI)" i))
@@ -3580,6 +3587,7 @@
 
           (btu/scroll-and-click (field-component :add-option))
           (is (btu/eventually-visible? (field-component :options-1-key)))
+          (btu/wait-visible (field-component :options-1-label-sv))
           (btu/fill-human (field-component :options-1-key) "y")
           (btu/fill-human (field-component :options-1-label-en) "Y")
           (btu/fill-human (field-component :options-1-label-fi) "Y")
@@ -3587,6 +3595,7 @@
 
           (btu/scroll-and-click (field-component :add-option))
           (is (btu/eventually-visible? (field-component :options-2-key)))
+          (btu/wait-visible (field-component :options-2-label-sv))
           (btu/fill-human (field-component :options-2-key) "z")
           (btu/fill-human (field-component :options-2-label-en) "Z")
           (btu/fill-human (field-component :options-2-label-fi) "Z")
@@ -4613,3 +4622,170 @@
         (is (= ["/administration/workflows"
                 "/catalogue"]
                (btu/js-execute "return window.test_navigations;")))))))
+
+(defn get-long-poll [application-id userid client-id]
+  (with-redefs [rems.subscriptions/queue-poll-timeout-seconds 2]
+    (api-response :get
+                  "/api/subscriptions/long-poll"
+                  nil
+                  test-data/+test-api-key+
+                  userid
+                  {:application-id application-id
+                   :client-id client-id})))
+
+(defn post-focus [application-id userid client-id form-id field-id]
+  (api-response :post
+                (str "/api/applications/" application-id "/focus")
+                {:client-id client-id
+                 :application-id application-id
+                 :form-id form-id
+                 :field-id field-id}
+                test-data/+test-api-key+
+                userid
+                nil))
+
+(defn poll-as [userid]
+  (read-ok-body (get-long-poll (btu/context-getx :application-id)
+                               userid
+                               (getx {"frank" (btu/context-getx :frank-client-id)
+                                      "alice" (btu/context-getx :alice-client-id)}
+                                     userid))))
+
+(defn poll-until-consumed
+  "Poll `userid`'s message queue until it's fully consumed (server responds with `all-quiet`)"
+  [userid]
+  (into []
+        (halt-when (comp #{"all-quiet"} :status)
+                   (fn [messages _all-quiet]
+                     messages))
+        (repeatedly #(poll-as userid))))
+
+(deftest test-multiplayer
+  (reset! rems.subscriptions/subscribers-a nil) ; reset any clients before running the tests
+  (btu/context-assoc! :form-id
+                      (test-data/create-all-field-types-example-form!
+                       "owner"
+                       {:organization/id "nbn"}
+                       "Example form with all field types" {:en "Example form with all field types"
+                                                            :fi "Esimerkkilomake kaikin kenttätyypein"
+                                                            :sv "Exempelblankett med alla fälttyper"}))
+  (btu/context-assoc! :application-id
+                      (test-helpers/create-application! {:actor "alice"
+                                                         :catalogue-item-ids [(test-helpers/create-catalogue-item!
+                                                                               {:form-id (btu/context-getx :form-id)
+                                                                                :organization {:organization/id "nbn"}})]}))
+  (let [frank (get test-users/+fake-user-data+ "frank")]
+    (test-helpers/create-user! frank)
+    (test-helpers/invite-and-accept-member! {:actor "alice"
+                                             :application-id (btu/context-getx :application-id)
+                                             :member frank}))
+  (login-as "alice")
+  (go-to-application (btu/context-getx :application-id))
+  (btu/wait-page-loaded)
+  (is (btu/eventually-visible? {:fn/has-string "Frank Roleless joined to the application."}))
+  (btu/context-assoc! :alice-client-id (->> (rems.subscriptions/get-application-subscribed-clients (btu/context-getx :application-id))
+                                            (filter (comp #{"alice"} :userid :user))
+                                            (some :client-id)))
+  (btu/context-assoc! :frank-client-id (random-uuid))
+
+  (comment
+    (rems.subscriptions/get-application-subscribed-clients (btu/context-getx :application-id))
+    (with-redefs [rems.subscriptions/timeout "PT1s"] ; expire clients
+      (#'rems.subscriptions/application-subscribers-timeout!)))
+
+  (testing "when Alice is editing"
+    (testing "Frank inits client"
+      (is (match? [{:client-id (btu/context-getx :alice-client-id)}]
+                  (rems.subscriptions/get-application-subscribed-clients (btu/context-getx :application-id)))
+          "only alice has a client right now")
+      (is (match? [{:status "updated"
+                    :user-id "frank"
+                    :client-id (str (btu/context-getx :frank-client-id))
+                    :application-update {:application-id (btu/context-getx :application-id)
+                                         :clients (m/in-any-order [{:user {:userid "alice"}}
+                                                                   {:user {:userid "frank"}}])}}]
+                  (poll-until-consumed "frank"))
+          "instantiates frank's client on first poll request")
+      (is (match? [{:client-id (btu/context-getx :alice-client-id)}
+                   {:client-id (btu/context-getx :frank-client-id)}]
+                  (rems.subscriptions/get-application-subscribed-clients (btu/context-getx :application-id)))))
+
+    (testing "frank can see what alice is doing"
+      (btu/mouse-click-on [(keyword (get-form-field-id "Application title field"))])
+      (Thread/sleep 200)
+      (btu/context-assoc-element-text!
+       (fill-form-field "Application title field" "This is Alice.") :application-title-field)
+      (Thread/sleep 200)
+      (btu/press-tab)
+      (Thread/sleep 1000)
+      (let [[msg-1 msg-2 msg-3] (poll-until-consumed "frank")]
+        (is (match? {:status "updated"
+                     :application-update {:clients [{:client-id (str (btu/context-getx :alice-client-id))
+                                                     :form-id (btu/context-getx :form-id)
+                                                     :field-id "fld2"}
+                                                    {:client-id (str (btu/context-getx :frank-client-id))}]}}
+                    msg-1)
+            "alice has the field in focus")
+        (is (match? {:status "updated"
+                     :application-update {:clients [{:client-id (str (btu/context-getx :alice-client-id))
+                                                     :form-id (btu/context-getx :form-id)
+                                                     :field-id "fld2"}
+                                                    {:client-id (str (btu/context-getx :frank-client-id))}]
+                                          :field-values (m/via second {:form (btu/context-getx :form-id)
+                                                                       :field "fld2"
+                                                                       :value (btu/context-getx :application-title-field)})}}
+                    msg-2)
+            "message contains field values")
+        (is (match? {:status "updated"
+                     :application-update {:clients [{:client-id (str (btu/context-getx :alice-client-id))
+                                                     :form-id m/absent
+                                                     :field-id m/absent}
+                                                    {:client-id (str (btu/context-getx :frank-client-id))}]}}
+                    msg-3)
+            "alice is not focused on the field anymore"))))
+
+  (testing "when frank is editing"
+    (is (= {:success true}
+           (read-ok-body (post-focus (btu/context-getx :application-id) "frank" (btu/context-getx :frank-client-id) (btu/context-getx :form-id) "fld3")))
+        "frank takes focus")
+
+    (testing "alice gets notified"
+      (is (btu/eventually-visible? :subscribed-client-names)
+          "can see frank's client")
+      (is (= "Alice Applicant, Frank Roleless"
+             (btu/get-element-text :subscribed-client-names)))
+      (btu/wait-disabled (keyword (get-form-field-id "Text field")))
+      (is (= "true" (btu/get-element-attr (keyword (get-form-field-id "Text field")) :readonly))
+          "field is read-only for alice")
+      (btu/wait-visible {:id (keyword (str (get-form-field-id "Text field") "-other-editor-info"))})
+      (is (= "Frank Roleless is editing"
+             (btu/get-element-text {:id (keyword (str (get-form-field-id "Text field") "-other-editor-info"))}))
+          "alice can see frank focused on the field"))
+
+    (testing "alice can see what frank typed"
+      (test-helpers/command! {:actor "frank"
+                              :type :application.command/save-draft
+                              :application-id (btu/context-getx :application-id)
+                              :field-values [{:form (btu/context-getx :form-id)
+                                              :field "fld2"
+                                              :value (btu/context-getx :application-title-field)}
+                                             {:form (btu/context-getx :form-id)
+                                              :field "fld3"
+                                              :value "this is frank."}]})
+      (is (= "this is frank."
+             (btu/get-element-value (keyword (get-form-field-id "Text field")))))
+      (is (match? [{:value (btu/context-getx :application-title-field)}
+                   {:value "this is frank."}]
+                  (->> (rems.db.applications/get-application (btu/context-getx :application-id))
+                       :application/events
+                       last
+                       :application/field-values
+                       (filterv (comp #{"fld2" "fld3"} :field))))))
+
+    (testing "alice can see when frank is done"
+      (is (= {:success true}
+             (read-ok-body (post-focus (btu/context-getx :application-id) "frank" (btu/context-getx :frank-client-id) nil nil)))
+          "frank releases focus")
+      (btu/wait-invisible {:id (keyword (str (get-form-field-id "Text field") "-other-editor-info"))})
+      (btu/wait-enabled (keyword (get-form-field-id "Text field")))
+      (is (nil? (btu/get-element-attr (keyword (get-form-field-id "Text field")) :readonly))))))
