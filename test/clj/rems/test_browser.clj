@@ -17,7 +17,8 @@
             [matcher-combinators.test]
             [medley.core :refer [find-first]]
             [mount.core :as mount]
-            [rems.api.testing :refer [api-response read-ok-body standalone-fixture]]
+            [rems.api.testing :refer [api-response read-ok-body
+                                      standalone-fixture]]
             [rems.browser-test-util :as btu]
             [rems.common.util :refer [getx not-blank]]
             [rems.config]
@@ -4624,14 +4625,13 @@
                (btu/js-execute "return window.test_navigations;")))))))
 
 (defn get-long-poll [application-id userid client-id]
-  (with-redefs [rems.subscriptions/queue-poll-timeout-seconds 2]
-    (api-response :get
-                  "/api/subscriptions/long-poll"
-                  nil
-                  test-data/+test-api-key+
-                  userid
-                  {:application-id application-id
-                   :client-id client-id})))
+  (api-response :get
+                "/api/subscriptions/long-poll"
+                nil
+                test-data/+test-api-key+
+                userid
+                {:application-id application-id
+                 :client-id client-id}))
 
 (defn post-focus [application-id userid client-id form-id field-id]
   (api-response :post
@@ -4644,12 +4644,31 @@
                 userid
                 nil))
 
+(defn get-client-id [userid]
+  (getx {"frank" (btu/context-getx :frank-client-id)
+         "alice" (btu/context-getx :alice-client-id)}
+        userid))
+
 (defn poll-as [userid]
   (read-ok-body (get-long-poll (btu/context-getx :application-id)
                                userid
-                               (getx {"frank" (btu/context-getx :frank-client-id)
-                                      "alice" (btu/context-getx :alice-client-id)}
-                                     userid))))
+                               (get-client-id userid))))
+
+(defn take-focus [userid form-id field-id]
+  (is (= {:success true}
+         (read-ok-body (post-focus (btu/context-getx :application-id)
+                                   userid
+                                   (get-client-id userid)
+                                   form-id
+                                   field-id))))
+
+  (defn release-focus [userid]
+    (is (= {:success true}
+           (read-ok-body (post-focus (btu/context-getx :application-id)
+                                     userid
+                                     (get-client-id userid)
+                                     nil
+                                     nil))))))
 
 (defn poll-until-consumed
   "Poll `userid`'s message queue until it's fully consumed (server responds with `all-quiet`)"
@@ -4657,6 +4676,7 @@
   (into []
         (halt-when (comp #{"all-quiet"} :status)
                    (fn [messages _all-quiet]
+                     (Thread/sleep 100)
                      messages))
         (repeatedly #(poll-as userid))))
 
@@ -4688,18 +4708,96 @@
                                             (some :client-id)))
   (btu/context-assoc! :frank-client-id (random-uuid))
 
-  (testing "Frank inits client"
-    (is (match? [{:client-id (btu/context-getx :alice-client-id)}]
-                (rems.subscriptions/get-application-subscribed-clients (btu/context-getx :application-id)))
-        "only alice has a client right now")
-    (is (match? [{:status "updated"
-                  :user-id "frank"
-                  :client-id (str (btu/context-getx :frank-client-id))
-                  :application-update {:application-id (btu/context-getx :application-id)
-                                       :clients [{:user {:userid "alice"}}
-                                                 {:user {:userid "frank"}}]}}]
-                (poll-until-consumed "frank"))
-        "instantiates frank's client on first poll request")
-    (is (match? [{:client-id (btu/context-getx :alice-client-id)}
-                 {:client-id (btu/context-getx :frank-client-id)}]
-                (rems.subscriptions/get-application-subscribed-clients (btu/context-getx :application-id))))))
+  (testing "when Alice is editing"
+    (testing "Frank inits client"
+      (is (match? [{:client-id (btu/context-getx :alice-client-id)}]
+                  (rems.subscriptions/get-application-subscribed-clients (btu/context-getx :application-id)))
+          "only alice has a client right now")
+      (is (match? [{:status "updated"
+                    :user-id "frank"
+                    :client-id (str (btu/context-getx :frank-client-id))
+                    :application-update {:application-id (btu/context-getx :application-id)
+                                         :clients (m/in-any-order [{:user {:userid "alice"}}
+                                                                   {:user {:userid "frank"}}])}}]
+                  (poll-until-consumed "frank"))
+          "instantiates frank's client on first poll request")
+      (is (match? [{:client-id (btu/context-getx :alice-client-id)}
+                   {:client-id (btu/context-getx :frank-client-id)}]
+                  (rems.subscriptions/get-application-subscribed-clients (btu/context-getx :application-id)))))
+
+    (testing "frank can see what alice is doing"
+      (btu/mouse-click-on [(keyword (get-form-field-id "Application title field"))])
+      (Thread/sleep 200)
+      (btu/context-assoc-element-text!
+       (fill-form-field "Application title field" "This is Alice.") :application-title-field)
+      (btu/scroll-and-click :save)
+      (is (match? [;; alice took focus of fld2
+                   {:status "updated"
+                    :application-update {:clients [{:client-id (str (btu/context-getx :alice-client-id))
+                                                    :form-id (btu/context-getx :form-id)
+                                                    :field-id "fld2"}
+                                                   {:client-id (str (btu/context-getx :frank-client-id))}]}}
+                    ;; message contains field values
+                   {:status "updated"
+                    :application-update {:clients [{:client-id (str (btu/context-getx :alice-client-id))
+                                                    :form-id (btu/context-getx :form-id)
+                                                    :field-id "fld2"}
+                                                   {:client-id (str (btu/context-getx :frank-client-id))}]
+                                         :field-values (m/via second {:form (btu/context-getx :form-id)
+                                                                      :field "fld2"
+                                                                      :value (btu/context-getx :application-title-field)})}}
+                    ;; alice released focus
+                   {:status "updated"
+                    :application-update {:clients [{:client-id (str (btu/context-getx :alice-client-id))
+                                                    :form-id m/absent
+                                                    :field-id m/absent}
+                                                   {:client-id (str (btu/context-getx :frank-client-id))}]}}]
+                  (poll-until-consumed "frank")))))
+
+  (testing "when frank is editing"
+    (take-focus "frank" (btu/context-getx :form-id) "fld3")
+
+    (testing "alice gets notified"
+      (is (btu/eventually-visible? :subscribed-client-names)
+          "can see frank's client")
+      (is (= "Alice Applicant, Frank Roleless"
+             (btu/get-element-text :subscribed-client-names)))
+      (btu/wait-disabled (keyword (get-form-field-id "Text field")))
+      (is (= "true" (btu/get-element-attr (keyword (get-form-field-id "Text field")) :readonly))
+          "field is read-only for alice")
+      (btu/wait-visible {:id (keyword (str (get-form-field-id "Text field") "-other-editor-info"))})
+      (is (= "Frank Roleless is editing"
+             (btu/get-element-text {:id (keyword (str (get-form-field-id "Text field") "-other-editor-info"))}))
+          "alice can see frank focused on the field"))
+
+    (testing "alice can see what frank typed"
+      (with-redefs [rems.config/env (assoc rems.config/env :member-created-permissions [:application.command/accept-licenses
+                                                                                        :application.command/copy-as-new
+                                                                                        :application.command/save-draft])]
+        (test-helpers/fill-form-field-values! {:actor "frank"
+                                               :application-id (btu/context-getx :application-id)
+                                               :field-values [{:form (btu/context-getx :form-id)
+                                                               :field "fld3"
+                                                               :value "this is frank."}]}))
+      (is (= "this is frank."
+             (btu/get-element-value (keyword (get-form-field-id "Text field")))))
+      (is (match? [{:value (btu/context-getx :application-title-field)}
+                   {:value "this is frank."}]
+                  (->> (rems.db.applications/get-application (btu/context-getx :application-id))
+                       :application/events
+                       last
+                       :application/field-values
+                       (filterv (comp #{"fld2" "fld3"} :field))))))
+
+    (testing "alice can see when frank is done"
+      (release-focus "frank")
+      (btu/wait-invisible {:id (keyword (str (get-form-field-id "Text field") "-other-editor-info"))})
+      (btu/wait-enabled (keyword (get-form-field-id "Text field")))
+      (is (nil? (btu/get-element-attr (keyword (get-form-field-id "Text field")) :readonly))))))
+
+(comment
+  (rems.subscriptions/get-application-subscribed-clients (btu/context-getx :application-id))
+
+  ; expire clients
+  (with-redefs [rems.config/env (assoc rems.config/env :multi-user-editing-client-timeout "PT1s")]
+    (#'rems.subscriptions/application-subscribers-timeout!)))

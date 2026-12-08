@@ -1,6 +1,7 @@
 (ns rems.db.test-data-helpers
   (:require [clj-time.core :as time]
-            [medley.core :refer [assoc-some update-existing]]
+            [medley.core :refer [assoc-some update-existing find-first]]
+            [clojure.set]
             [clojure.test :refer [deftest is]]
             [com.rpl.specter :refer [ALL must transform]]
             [clojure.string :as str]
@@ -322,6 +323,31 @@
                                                                      (map :key)
                                                                      (str/join " ")))
                                                (or field-value "x"))})))))
+
+(defn fill-form-field-values!
+  "Find application by `:application-id`, and update it's form field values with `:field-values`"
+  [{:keys [application-id actor field-values] :as command}]
+  (let [{forms :application/forms} (rems.db.applications/get-application-for-user actor application-id)
+        form-id-diff (clojure.set/difference (into #{} (keep :form-id) field-values)
+                                             (into #{} (keep :form/id) forms))]
+    (assert (empty? form-id-diff)
+            (str "Form id " form-id-diff " does not exist on application"))
+    (command! (assoc (base-command command)
+                     :type :application.command/save-draft
+                     :field-values (for [{form-id :form/id
+                                          fields  :form/fields} forms
+                                         {field-id  :field/id
+                                          old-value :field/value
+                                          visible   :field/visible} fields
+                                         :when visible
+                                         :let [new-value (find-first (every-pred (comp #{form-id} :form)
+                                                                                 (comp #{field-id} :field))
+                                                                     field-values)]]
+                                     (cond-> {:form form-id
+                                              :field field-id
+                                              :value old-value}
+                                       (contains? new-value :value)
+                                       (assoc :value (:value new-value))))))))
 
 (defn fill-duo-codes! [{:keys [application-id actor duos] :as command}]
   (let [app (rems.db.applications/get-application-for-user actor application-id)]
