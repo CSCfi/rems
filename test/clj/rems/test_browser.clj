@@ -4717,6 +4717,7 @@
        (fill-form-field "Application title field" "This is Alice.") :application-title-field)
       (Thread/sleep 200)
       (btu/press-tab)
+      (Thread/sleep 1000)
       (let [[msg-1 msg-2 msg-3] (poll-until-consumed "frank")]
         (is (match? {:status "updated"
                      :application-update {:clients [{:client-id (str (btu/context-getx :alice-client-id))
