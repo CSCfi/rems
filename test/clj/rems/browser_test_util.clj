@@ -627,6 +627,12 @@
                             (et/add-key-press etaoin.keys/enter)))
     (et/release-actions)))
 
+(defn mouse-click-on
+  ([q]
+   (mouse-click-on q etaoin.keys/mouse-left))
+  ([q btn]
+   (et/mouse-click-on (get-driver) btn q)))
+
 (defn press-tab []
   (doto (get-driver)
     (et/perform-actions (-> (et/make-key-input)
