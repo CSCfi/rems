@@ -89,9 +89,6 @@
 (defn get-application-for-user [userid application-id]
   (rems.db.applications/get-application-for-user userid application-id))
 
-(comment
-  (rems.subscriptions/get-application-subscribed-clients 29))
-
 (defn application-focus [{:keys [client-id userid application-id form-id field-id]}]
   (rems.subscriptions/update-subscriber! {:client-id client-id
                                           :user (rems.db.users/get-user userid)
