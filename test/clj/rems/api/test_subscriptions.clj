@@ -2,7 +2,7 @@
   (:require [clojure.test :refer [deftest is testing use-fixtures]]
             [matcher-combinators.matchers :as m]
             [matcher-combinators.test]
-            [rems.api.testing :refer [api-and-users-fixture api-response read-body read-ok-body]]
+            [rems.api.testing :refer [api-and-users-fixture api-response read-body read-ok-body response-is-forbidden?]]
             [rems.config]
             [rems.db.applications]
             [rems.db.form]
@@ -46,12 +46,11 @@
                                                         :sv "Exempelblankett med alla fälttyper"})
           catalogue-item (test-helpers/create-catalogue-item! {:form-id form-id :organization {:organization/id "nbn"}})
           application-id (test-helpers/create-application! {:actor "alice" :catalogue-item-ids [catalogue-item]})
-          form (rems.db.form/get-form-template form-id)
           _ (test-helpers/invite-and-accept-member! {:actor "alice"
                                                      :application-id application-id
                                                      :member (get test-users/+fake-user-data+ "frank")})
-          alice-client (random-uuid)
-          frank-client (random-uuid)]
+          alice-client (str (random-uuid))
+          frank-client (str (random-uuid))]
       (testing "form field exists"
         (is (match? [{:form/fields (m/via second {:field/id "fld2"
                                                   :field/title {:en "Application title field"}})}]
@@ -63,7 +62,7 @@
                      :user-id "alice"
                      :client-id (str alice-client)
                      :application-update {:application-id application-id
-                                          :clients [{:client-id (str alice-client)
+                                          :clients [{:client-id alice-client
                                                      :user {:userid "alice"}}]}}
                     (read-ok-body (get-long-poll application-id "alice" alice-client)))
             "can instantiate client state")
@@ -74,7 +73,7 @@
                      :user-id "alice"
                      :client-id (str alice-client)
                      :application-update {:application-id application-id
-                                          :clients [{:client-id (str alice-client)
+                                          :clients [{:client-id alice-client
                                                      :user {:userid "alice"}
                                                      :form-id form-id
                                                      :field-id "fld2"}]}}
@@ -84,13 +83,13 @@
       (testing "with frank watching alice type"
         (is (match? {:status "updated"
                      :user-id "frank"
-                     :client-id (str frank-client)
+                     :client-id frank-client
                      :application-update {:application-id application-id
-                                          :clients (m/in-any-order [{:client-id (str alice-client)
+                                          :clients (m/in-any-order [{:client-id alice-client
                                                                      :user {:userid "alice"}
                                                                      :form-id form-id
                                                                      :field-id "fld2"}
-                                                                    {:client-id (str frank-client)
+                                                                    {:client-id frank-client
                                                                      :user {:userid "frank"}}])}}
                     (read-ok-body (get-long-poll application-id "frank" frank-client)))
             "can see alice focused on fld2, and his own client state")
@@ -106,13 +105,13 @@
             "alice saves draft")
         (is (match? {:status "updated"
                      :user-id "frank"
-                     :client-id (str frank-client)
+                     :client-id frank-client
                      :application-update {:application-id application-id
-                                          :clients (m/in-any-order [{:client-id (str alice-client)
+                                          :clients (m/in-any-order [{:client-id alice-client
                                                                      :user {:userid "alice"}
                                                                      :form-id form-id
                                                                      :field-id "fld2"}
-                                                                    {:client-id (str frank-client)
+                                                                    {:client-id frank-client
                                                                      :user {:userid "frank"}}])
                                           :field-values [{:form form-id
                                                           :field "fld2"
@@ -130,26 +129,21 @@
                     (read-body (get-long-poll application-id "alice" frank-client)))
             "alice can't use frank's client id"))
 
-      (comment
-        (testing "with uninvited user"
-          #_(is (= {} (long-poll (random-uuid) "malice" application-id))))
-        (testing "with non-existent user")
+      (testing "with two tabs open"
+        (let [frank-client-2 (str (random-uuid))]
+          (is (match? {:application-update {:clients (m/in-any-order [{:client-id alice-client}
+                                                                      {:client-id frank-client}
+                                                                      {:client-id frank-client-2}])}}
+                      (read-ok-body (get-long-poll application-id "frank" frank-client-2)))
+              "can instantiate another client by polling with new id")
+          (is (match? (m/in-any-order [{:client-id (parse-uuid alice-client)}
+                                       {:client-id (parse-uuid frank-client)}
+                                       {:client-id (parse-uuid frank-client-2)}])
+                      (rems.subscriptions/get-application-subscribed-clients application-id)))))
 
+      (testing "with uninvited user"
+        (is (response-is-forbidden? (get-long-poll application-id "malice" (random-uuid)))))
 
-        #_(is (= {:success true}
-                 (read-ok-body (post-focus application-id "frank" alice-client form-id "fld2"))))
-
-        #_(is (= {:success true}
-                 (read-ok-body (post-focus application-id "alice" frank-client form-id "fld2"))))
-
-        #_(is (match? {:status "updated"
-                       :user-id "frank"
-                       :client-id (str frank-client)
-                       :application-update {:application-id application-id
-                                            :clients [{:client-id (str alice-client)
-                                                       :user {:userid "alice"}
-                                                       :form-id form-id
-                                                       :field-id "fld2"}
-                                                      {:client-id (str frank-client)
-                                                       :user {:userid "frank"}}]}}
-                      (read-ok-body (get-long-poll application-id "frank" alice-client))))))))
+      (testing "with non-existent user"
+        (is (response-is-forbidden? (get-long-poll application-id "unknown" (random-uuid))))
+        (is (response-is-forbidden? (get-long-poll application-id "unknown" alice-client)))))))
