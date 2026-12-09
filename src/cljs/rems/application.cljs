@@ -328,7 +328,9 @@
                                           response
                                           description
                                           application
-                                          {:on-success (fn [] (rf/dispatch [::fetch-application (:application/id application)]))}))
+                                          {:on-success (fn [] (do
+                                                                (flash-message/show-success! :aria-status [:span description ": " [text :t.form/success]])
+                                                                (rf/dispatch [::fetch-application (:application/id application)])))}))
                               :error-handler (flash-message/default-error-handler :actions description)})))))
    {:db (-> db
             (assoc-in [::edit-application :validation :errors] nil)
@@ -1342,7 +1344,8 @@
      ^{:key application-id} ; re-render to clear flash messages when navigating to another application
      [:<>
       [flash-message/component :top]
-      [flash-message/component :top-validation]]
+      [flash-message/component :top-validation]
+      [flash-message/aria-live-component]]
      (when loading?
        [spinner/big])
      (when application

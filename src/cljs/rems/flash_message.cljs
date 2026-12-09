@@ -106,6 +106,21 @@
       (when (expired? @message)
         (rf/dispatch [::reset location])))))
 
+(defn aria-live-component []
+  (let [status (rf/subscribe [::message :aria-status])
+        alert (rf/subscribe [::message :aria-alert])]
+    [:<>
+     [:div.sr-only {:id "aria-alert-message"
+                    :role "alert"
+                    :aria-live "assertive"
+                    :aria-atomic "true"}
+      (:content @alert)]
+     [:div.sr-only {:id "aria-status-message"
+                    :role "status"
+                    :aria-live "polite"
+                    :aria-atomic "true"}
+      (:content @status)]]))
+
 (defn format-errors [errors]
   ;; TODO: copied as-is from status-modal; consider refactoring
   (into [:<>]
