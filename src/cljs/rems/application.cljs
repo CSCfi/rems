@@ -204,12 +204,20 @@
   (let [warnings (if warn-about-missing? warnings (remove (comp #{:t.form.validation/required} :type) warnings))]
     (flash-message/clear-message! :top-validation)
     (flash-message/clear-message! :actions)
+    (flash-message/clear-message! :aria-alert)
     (rf/dispatch [::set-validations errors warnings])
     (if-not success
-      (flash-message/show-default-error! :top-validation
-                                         description
-                                         [validations {:application application
-                                                       :errors errors}])
+            (let [content [validations {:application application
+                                        :errors errors}]]
+              (flash-message/show-default-error! :top-validation
+                                                 description
+                                                 content)
+;              TODO: Content is sometimes links? Check where else this comes up than submitting.
+              (flash-message/show-error! :aria-alert
+                                         (into [:<>
+                                                [:div#status-failed.flash-message-title description ": " [text :t.form/failed]]]
+                                               [content])))
+
       (do
         (if (seq warnings)
           (flash-message/show-default-warning! :top-validation

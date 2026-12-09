@@ -234,7 +234,7 @@ workflows:
           filters:
             branches:
               only:
-                - REMS-3524_Notify-NVDA-user-on-application-submit
+                - master
       - rahti-demo:
           requires:
             - deps
