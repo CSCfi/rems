@@ -1,23 +1,21 @@
 (ns rems.subscriptions
   (:require [clj-time.core :as time]
             [clojure.set]
+            [clojure.tools.logging :as log]
             [medley.core :refer [remove-vals]]
-            [rems.db.users :as users]
             [rems.common.util :refer [getx getx-in]]
-            [rems.db.applications :as applications])
+            [rems.config :refer [env]]
+            [rems.db.applications :as applications]
+            [rems.db.users :as users])
   (:import [java.util.concurrent ArrayBlockingQueue TimeUnit]
            [org.joda.time Period]))
 
 (def subscribers-a (atom {}))
 
-(def timeout "PT1M") ;; todo config
-(def queue-capacity 10) ; allow some values to queue up but not much
-(def queue-poll-timeout-seconds 15)
-
 (defn- application-subscribers-timeout!
   "Check which subscriptions have timed out and remove them."
   []
-  (let [too-old (time/minus (time/now) (Period/parse timeout))]
+  (let [too-old (time/minus (time/now) (Period/parse (:multi-user-editing-client-timeout env)))]
     (swap! subscribers-a
            update
            :clients
@@ -58,12 +56,6 @@
                                 (merge {:last-seen (time/now)})
                                 (merge client)
                                 (->> (remove-vals nil?)))))))))
-(comment
-  (application-subscribers-timeout!)
-  (get-application-subscribed-clients 29))
-
-;;(assert (get-application-for-user user-id application-id)) ; check the user has rights
-;;(notify-update {:application {:application/id application-id}}) ; let everyone know of the new user
 
 (defn long-poll [client-id user-id application-id]
   ;; fetch existing client data
@@ -74,7 +66,7 @@
               (getx existing-client-state :queue))
           ;; no existing state, a new subscription
           ;; the first poll creates the queue
-          (new ArrayBlockingQueue queue-capacity))]
+          (new ArrayBlockingQueue (:multi-user-editing-queue-capacity env)))]
     ;; refresh server state about client
     (swap! subscribers-a
            (fn [subscribers]
@@ -95,7 +87,7 @@
       :user-id user-id}
      ;; command data
      (if existing-client-state ; NB: this means the first request returns immediately, the next polls the queue until timeout
-       (when-some [message (.poll queue queue-poll-timeout-seconds TimeUnit/SECONDS)]
+       (when-some [message (.poll queue (:multi-user-editing-poll-timeout-s env) TimeUnit/SECONDS)]
          ;; subscribed application has been updated
          (when (:application-update message)
            (let [{:keys [application command]} (:application-update message)]

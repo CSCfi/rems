@@ -72,4 +72,6 @@
  :enable-catalogue-tree true
  :enable-catalogue-hierarchy true
  :enable-voting true
- :enable-processing-states true}
+ :enable-processing-states true
+ :multi-user-editing-poll-timeout-s 1
+}

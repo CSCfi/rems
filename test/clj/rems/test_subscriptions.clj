@@ -48,7 +48,7 @@
 (deftest test-long-poll
   (let [{application-id :application/id
          [{form-id :form/id}] :application/forms} (rems.db.applications/get-application @application-id-a)]
-    (with-redefs [rems.subscriptions/queue-poll-timeout-seconds 1]
+    (with-redefs [rems.config/env (assoc rems.config/env :multi-user-editing-poll-timeout-s 1)]
       (testing "with alice"
         (testing "can instantiate client state"
           (let [status (long-poll :alice-client-id "alice" application-id)]
@@ -277,8 +277,8 @@
 (deftest test-timeout
   (testing "timeout"
     (let [{application-id :application/id} (rems.db.applications/get-application @application-id-a)]
-      (with-redefs [rems.subscriptions/queue-poll-timeout-seconds 1
-                    rems.subscriptions/timeout "PT2s"]
+      (with-redefs [rems.config/env (merge rems.config/env {:multi-user-editing-poll-timeout-s 1
+                                                            :multi-user-editing-client-timeout "PT2s"})]
         (testing "when alice and frank poll the application"
           (long-poll :frank-client-id "frank" application-id)
           (long-poll :alice-client-id "alice" application-id)

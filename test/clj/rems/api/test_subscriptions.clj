@@ -37,7 +37,7 @@
                  :client-id client-id}))
 
 (deftest test-long-poll
-  (with-redefs [rems.subscriptions/queue-poll-timeout-seconds 2]
+  (with-redefs [rems.config/env (assoc rems.config/env :multi-user-editing-poll-timeout-s 2)]
     (let [form-id (test-data/create-all-field-types-example-form!
                    "owner"
                    {:organization/id "nbn"}
