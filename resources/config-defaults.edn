@@ -373,6 +373,18 @@
  ;; :disable-commands [:application.command/assign-external-id :application.command/change-resources]
  :disable-commands []
 
+ ;; Multi-user editing settings
+ ;;
+ ;; How long to wait until inactive user's subscription is removed, and focus on form fields released
+ ;; See https://en.wikipedia.org/wiki/ISO_8601#Durations for duration formatting reference.
+ :multi-user-editing-client-timeout "PT1m"
+ ;;
+ ;; How many updates each user can have enqueued for them at once
+ :multi-user-editing-queue-capacity 10
+ ;;
+ ;; NB: must be shorter than `:database-idle-in-transaction-session-timeout`
+ :multi-user-editing-poll-timeout-s 15
+
  ;; List of commands available for the member in the draft/returned states.
  ;;
  ;; These can be further narrowed down by the workflow disabled commands.

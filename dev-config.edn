@@ -122,6 +122,11 @@
  :enable-voting true
  :enable-processing-states true
  :tables {:rems.catalogue/catalogue {:paging? false}}
+
+ :multi-user-editing-client-timeout "PT1m"
+ :multi-user-editing-queue-capacity 10
+ :multi-user-editing-poll-timeout-s 15
+
  :member-created-permissions [:application.command/accept-licenses
                               :application.command/copy-as-new
                               :application.command/save-draft]}
