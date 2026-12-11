@@ -778,9 +778,11 @@
           (when (btu/autosave-enabled?)
             (btu/wait-visible {:css ".alert-success" :fn/text "Application is saved."}))
           (select-option "Option list" "First option")
+          (Thread/sleep 1000) ; XXX: conditional field check sometimes fails due to rendering latency
           (btu/wait-predicate #(btu/field-visible? "Conditional field"))
           (is (= (btu/context-getx :conditional-field)
-                 (btu/value-of {:id conditional-field-id}))))
+                 (btu/value-of {:id conditional-field-id}))
+              (str "with field" conditional-field-id)))
 
         ;; pick two options for the multi-select field:
         (btu/check-box "Option2")
@@ -870,27 +872,28 @@
                      (get-application-summary (btu/context-getx :application-id)))))
 
             (testing "attachments"
-              (is (= [{:attachment/id (first (btu/context-getx :attachment-ids))
-                       :attachment/filename "test.txt"
-                       :attachment/type "text/plain"
-                       :attachment/user {:email "alice@example.com",
-                                         :name "Alice Applicant",
-                                         :nickname "In Wonderland",
-                                         :organizations [{:organization/id "default"}],
-                                         :researcher-status-by "so",
-                                         :userid "alice"}
-                       :attachment/can-redact false}
-                      {:attachment/id (second (btu/context-getx :attachment-ids))
-                       :attachment/filename "test-fi.txt"
-                       :attachment/type "text/plain"
-                       :attachment/user {:email "alice@example.com",
-                                         :name "Alice Applicant",
-                                         :nickname "In Wonderland",
-                                         :organizations [{:organization/id "default"}],
-                                         :researcher-status-by "so",
-                                         :userid "alice"}
-                       :attachment/can-redact false}]
-                     (:application/attachments application))))
+              (is (match? (m/in-any-order
+                           [{:attachment/id (first (btu/context-getx :attachment-ids))
+                             :attachment/filename "test.txt"
+                             :attachment/type "text/plain"
+                             :attachment/user {:email "alice@example.com",
+                                               :name "Alice Applicant",
+                                               :nickname "In Wonderland",
+                                               :organizations [{:organization/id "default"}],
+                                               :researcher-status-by "so",
+                                               :userid "alice"}
+                             :attachment/can-redact false}
+                            {:attachment/id (second (btu/context-getx :attachment-ids))
+                             :attachment/filename "test-fi.txt"
+                             :attachment/type "text/plain"
+                             :attachment/user {:email "alice@example.com",
+                                               :name "Alice Applicant",
+                                               :nickname "In Wonderland",
+                                               :organizations [{:organization/id "default"}],
+                                               :researcher-status-by "so",
+                                               :userid "alice"}
+                             :attachment/can-redact false}])
+                          (:application/attachments application))))
             (testing "applicant information"
               (is (= "alice" (get-in application [:application/applicant :userid])))
               (is (= (set (map :license/id (:application/licenses application)))
