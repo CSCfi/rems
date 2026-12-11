@@ -2,6 +2,7 @@
   (:require [compojure.api.sweet :refer [context describe GET]]
             [rems.api.schema :as schema]
             [rems.api.util] ; required for route :roles
+            [rems.auth.util]
             [rems.schema-base :as schema-base]
             [rems.service.application]
             [rems.subscriptions]
@@ -39,11 +40,13 @@
                      {application-id :- (describe s/Int "(optional) application subscribed to") nil}]
       :responses {200 {:schema ConnectionUpdatedResponse}
                   404 {:schema s/Str :description "Not found"}}
-      (if (some? client-id)
+      (cond
+        (false? (rems.subscriptions/client-id-belongs-to-user? client-id (getx-user-id)))
+        (rems.auth.util/throw-forbidden)
+
+        :else
         (do
           (when application-id
             ;; check access rights to application
             (rems.service.application/get-application-for-user (getx-user-id) application-id))
-          (ok (rems.subscriptions/long-poll client-id (getx-user-id) application-id)))
-
-        (throw (InvalidRequestException. "invalid client-id"))))))
+          (ok (rems.subscriptions/long-poll client-id (getx-user-id) application-id)))))))
