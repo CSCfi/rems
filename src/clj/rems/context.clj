@@ -18,3 +18,5 @@
 (def ^:dynamic ^{:doc "User's preferred language."} *lang*)
 
 (def ^:dynamic ^{:doc "Ongoing HTTP request if any."} *request*)
+
+(def ^:dynamic ^{:doc "User's browser tab id for multi-user editing"} *client-id* nil)

@@ -4,24 +4,25 @@
             [compojure.api.sweet :refer :all]
             [medley.core :refer [update-existing]]
             [rems.api.schema :as schema]
+            [rems.api.util :as api-util :refer [extended-logging]] ; required for route :roles
+            [rems.application.schema :as application-schema]
+            [rems.auth.util]
+            [rems.common.roles :refer [+admin-read-roles+]]
+            [rems.db.applications]
+            [rems.pdf :as pdf]
+            [rems.schema-base :as schema-base]
             [rems.service.application]
             [rems.service.attachment]
             [rems.service.command :as command]
             [rems.service.licenses]
             [rems.service.users]
-            [rems.api.util :as api-util :refer [extended-logging]] ; required for route :roles
-            [rems.application.schema :as application-schema]
-            [rems.common.roles :refer [+admin-read-roles+]]
-            [rems.db.applications]
-            [rems.pdf :as pdf]
-            [rems.schema-base :as schema-base]
             [rems.subscriptions]
             [rems.text :as text]
             [rems.util :refer [getx-user-id]]
             [ring.util.http-response :refer :all]
             [schema.core :as s])
-  (:import rems.InvalidRequestException
-           java.io.ByteArrayInputStream))
+  (:import java.io.ByteArrayInputStream
+           rems.InvalidRequestException))
 
 ;; Response models
 
@@ -313,11 +314,17 @@
       :body [request ApplicationFocusRequest]
       :responses {200 {:schema ApplicationFocusResponse}
                   404 {:schema s/Str :description "Not found"}}
-      (if (some? (:client-id request))
+      (cond
+        (false? (rems.subscriptions/client-id-belongs-to-user? (:client-id request) (getx-user-id)))
+        (rems.auth.util/throw-forbidden)
+
+        (not (rems.db.applications/get-application-for-user (getx-user-id) application-id))
+        (api-util/not-found-json-response)
+
+        :else
         (do
           (rems.service.application/application-focus (assoc request :userid (getx-user-id)))
-          (ok {:success true}))
-        (throw (InvalidRequestException. "invalid client-id"))))
+          (ok {:success true}))))
 
     (GET "/:application-id/attachments" []
       :summary "Get attachments for an application as a zip file"

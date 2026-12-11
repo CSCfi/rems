@@ -10,8 +10,8 @@
 (defn default-headers [request]
   (if (local-uri? request)
     (-> request
-        ;;(update :uri #(str js/context %))
-        (update :headers #(merge {"x-csrf-token" js/csrfToken} %)))
+        (update :headers #(merge {"x-csrf-token" js/csrfToken} %))
+        (assoc-in [:headers "x-rems-client-id"] (str @rems.globals/client-id)))
     request))
 
 (defn- split-words [str]
