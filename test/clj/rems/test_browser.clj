@@ -696,7 +696,7 @@
         (is (= "attachment" (:field/type attachment-field)))
         (is (= "table" (:field/type table-field)))
         (is (:field/visibility conditional-field))
-
+        (btu/screenshot "application-page")
         (-> (fill-form-field "Application title field" "Test name") (btu/context-assoc-element-text! :title-field))
         (-> (fill-form-field "Text area" "Test2") (btu/context-assoc-element-text! :text-area))
         (set-date-for-label "Date field" "2050-01-02")
@@ -736,18 +736,21 @@
 
         (testing "upload three attachments, then remove one"
           (btu/upload-file attachment-field-upload-selector "test-data/test.txt")
+          (btu/screenshot "attachment-1")
           (btu/wait-predicate #(= (->> ["test.txt"]
                                        (mapv (fn [filename]
                                                (str/join "\n" (list "Download file" filename "Remove")))))
                                   (get-application-attachments))
                               #(do {:attachments (get-application-attachments)}))
           (btu/upload-file attachment-field-upload-selector "test-data/test-fi.txt")
+          (btu/screenshot "attachment-2")
           (btu/wait-predicate #(= (->> ["test.txt" "test-fi.txt"]
                                        (mapv (fn [filename]
                                                (str/join "\n" (list "Download file" filename "Remove")))))
                                   (get-application-attachments))
                               #(do {:attachments (get-application-attachments)}))
           (btu/upload-file attachment-field-upload-selector "test-data/test-sv.txt")
+          (btu/screenshot "attachment-3")
           (btu/wait-predicate #(= (->> ["test.txt" "test-fi.txt" "test-sv.txt"]
                                        (mapv (fn [filename]
                                                (str/join "\n" (list "Download file" filename "Remove")))))
