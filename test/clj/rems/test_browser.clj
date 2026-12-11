@@ -936,7 +936,7 @@
                                             :field/value "Option1"}
                                            {:field/type "text"
                                             :field/title {:en "Conditional field. Shown only if first option is selected above."}
-                                            :field/value "Conditional"}
+                                            :field/value (btu/context-getx :conditional-field)}
                                            {:field/type "multiselect"
                                             :field/title {:en "Multi-select list"}
                                             :field/value "Option2 Option3"}
@@ -1445,7 +1445,7 @@
       ;; Note the absence of :entitlement/end, c.f. test-approve-with-end-date
       (is (= {:application/id (btu/context-getx :application-id)
               :event/type "application.event/approved"
-              :application/comment "this is a comment"
+              :application/comment (btu/context-getx :comment-approve-reject)
               :event/actor "developer"}
              (-> (get-application-from-api (btu/context-getx :application-id) "developer")
                  :application/events
