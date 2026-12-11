@@ -189,8 +189,14 @@
     (test-helpers/command! {:type :application.command/approve
                             :application-id app-id
                             :actor "handler"})))
+(defn logout []
+  (btu/scroll-and-click :logout)
+  (btu/wait-visible {:css ".login-component"}))
 
 (defn login-as [username]
+  ;; for convenience, log out if logged in already, otherwise scroll-and-click throws
+  (when (btu/visible? :logout)
+    (logout))
   (btu/go (btu/get-server-url))
   (btu/screenshot "landing-page")
   (btu/gather-axe-results "landing-page")
@@ -206,10 +212,6 @@
   (btu/wait-visible :logout)
   (btu/screenshot "logged-in")
   (btu/gather-axe-results "logged-in"))
-
-(defn logout []
-  (btu/scroll-and-click :logout)
-  (btu/wait-visible {:css ".login-component"}))
 
 (defn click-navigation-menu [link-text]
   (btu/scroll-and-click [:big-navbar {:tag :a :fn/text link-text}]))
