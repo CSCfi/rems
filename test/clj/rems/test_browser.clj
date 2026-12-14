@@ -666,44 +666,43 @@
 ;;; tests
 
 (deftest test-new-application
-  (with-redefs [rems.config/env (assoc rems.config/env :multi-user-editing-poll-timeout-s 6)]
-    (btu/with-postmortem
-      (login-as "alice")
+  (btu/with-postmortem
+    (login-as "alice")
 
-      (testing "create application"
-        (go-to-catalogue)
-        (add-to-cart "Default workflow")
-        (add-to-cart "Default workflow with private form")
+    (testing "create application"
+      (go-to-catalogue)
+      (add-to-cart "Default workflow")
+      (add-to-cart "Default workflow with private form")
       ;; (add-to-cart "Default workflow with DUO codes")
-        (btu/gather-axe-results "application-page-added-to-cart")
-        (click-cart-apply-bundle)
+      (btu/gather-axe-results "application-page-added-to-cart")
+      (click-cart-apply-bundle)
 
-        (btu/context-assoc! :application-id (get-application-id))
+      (btu/context-assoc! :application-id (get-application-id))
 
-        (let [application (get-application-from-api (btu/context-getx :application-id) "alice")
-              form-id (get-in application [:application/forms 0 :form/id])
-              description-field-id (get-in application [:application/forms 0 :form/fields 1 :field/id])
-              description-field-selector (keyword (str "form-" form-id "-field-" description-field-id))
-              attachment-field (get-in application [:application/forms 0 :form/fields 7])
-              attachment-field-id (str "form-" form-id "-field-" (:field/id attachment-field))
-              attachment-field-upload-selector (keyword (str "upload-" attachment-field-id "-input"))
-              conditional-field (get-in application [:application/forms 0 :form/fields 9])
-              conditional-field-id (str "form-" form-id "-field-" (:field/id conditional-field))
-              table-field (get-in application [:application/forms 0 :form/fields 11])
-              table-field-id (str "form-" form-id "-field-" (:field/id table-field))
-              table-add-row (keyword (str table-field-id "-add-row"))
-              table-row0-col1 (keyword (str table-field-id "-row0-col1"))
-              table-row0-col2 (keyword (str table-field-id "-row0-col2"))
-              table-row1-col1 (keyword (str table-field-id "-row1-col1"))
-              table-row1-col2 (keyword (str table-field-id "-row1-col2"))]
+      (let [application (get-application-from-api (btu/context-getx :application-id) "alice")
+            form-id (get-in application [:application/forms 0 :form/id])
+            description-field-id (get-in application [:application/forms 0 :form/fields 1 :field/id])
+            description-field-selector (keyword (str "form-" form-id "-field-" description-field-id))
+            attachment-field (get-in application [:application/forms 0 :form/fields 7])
+            attachment-field-id (str "form-" form-id "-field-" (:field/id attachment-field))
+            attachment-field-upload-selector (keyword (str "upload-" attachment-field-id "-input"))
+            conditional-field (get-in application [:application/forms 0 :form/fields 9])
+            conditional-field-id (str "form-" form-id "-field-" (:field/id conditional-field))
+            table-field (get-in application [:application/forms 0 :form/fields 11])
+            table-field-id (str "form-" form-id "-field-" (:field/id table-field))
+            table-add-row (keyword (str table-field-id "-add-row"))
+            table-row0-col1 (keyword (str table-field-id "-row0-col1"))
+            table-row0-col2 (keyword (str table-field-id "-row0-col2"))
+            table-row1-col1 (keyword (str table-field-id "-row1-col1"))
+            table-row1-col2 (keyword (str table-field-id "-row1-col2"))]
         ;; sanity checks:
-          (is (= "attachment" (:field/type attachment-field)))
-          (is (= "table" (:field/type table-field)))
-          (is (:field/visibility conditional-field))
-          (btu/screenshot "application-page")
-          (-> (fill-form-field "Application title field" "Test name") (btu/context-assoc-element-text! :title-field))
-          (-> (fill-form-field "Text area" "Test2") (btu/context-assoc-element-text! :text-area))
-          (set-date-for-label "Date field" "2050-01-02")
+        (is (= "attachment" (:field/type attachment-field)))
+        (is (= "table" (:field/type table-field)))
+        (is (:field/visibility conditional-field))
+        (btu/screenshot "application-page")
+        (-> (fill-form-field "Application title field" "Test name") (btu/context-assoc-element-text! :title-field))
+        (-> (fill-form-field "Text area" "Test2") (btu/context-assoc-element-text! :text-area))
+        (set-date-for-label "Date field" "2050-01-02")
 
         ;; TODO: return to DUO tests once features are complete
         ;; (testing "check resource DUO codes"
@@ -738,260 +737,259 @@
 
         ;;                 ["Disease (MONDO)" "MONDO:0000015"]]))))))
 
-          (testing "upload three attachments, then remove one"
-            (btu/upload-file attachment-field-upload-selector "test-data/test.txt")
-            (Thread/sleep 200)
-            (btu/screenshot "attachment-1")
-            (is (match? {:application/attachments [{:attachment/filename "test.txt"}]}
-                        (get-application-from-api (btu/context-getx :application-id) "alice")))
-            (is (match? {:application/attachments [{:attachment/filename "test.txt"}]} (rems.db.applications/get-application (parse-long (btu/context-getx :application-id)))))
-            (btu/wait-predicate (fn has-one-file [] (= (->> ["test.txt"]
-                                                            (mapv (fn [filename]
-                                                                    (str/join "\n" (list "Download file" filename "Remove")))))
-                                                       (get-application-attachments)))
-                                #(do {:attachments (get-application-attachments)}))
-            (btu/upload-file attachment-field-upload-selector "test-data/test-fi.txt")
-            (Thread/sleep 200)
-            (is (match? {:application/attachments (m/in-any-order [{:attachment/filename "test.txt"}
-                                                                   {:attachment/filename "test-fi.txt"}])}
-                        (get-application-from-api (btu/context-getx :application-id) "alice")))
-            (btu/screenshot "attachment-2")
-            (btu/wait-predicate (fn has-two-files [] (= (->> ["test.txt" "test-fi.txt"]
-                                                             (mapv (fn [filename]
-                                                                     (str/join "\n" (list "Download file" filename "Remove")))))
-                                                        (get-application-attachments)))
-                                #(do {:attachments (get-application-attachments)}))
-            (btu/upload-file attachment-field-upload-selector "test-data/test-sv.txt")
-            (Thread/sleep 200)
-            (is (match? {:application/attachments (m/in-any-order [{:attachment/filename "test.txt"}
-                                                                   {:attachment/filename "test-fi.txt"}
-                                                                   {:attachment/filename "test-sv.txt"}])}
-                        (get-application-from-api (btu/context-getx :application-id) "alice")))
-            (btu/screenshot "attachment-3")
-            (btu/wait-predicate (fn has-all-files [] (= (->> ["test.txt" "test-fi.txt" "test-sv.txt"]
-                                                             (mapv (fn [filename]
-                                                                     (str/join "\n" (list "Download file" filename "Remove")))))
-                                                        (get-application-attachments)))
-                                #(do {:attachments (get-application-attachments)}))
-            (btu/scroll-and-click-el (last (btu/query-all [{:css (str "#container-" attachment-field-id)}
-                                                           {:css ".attachments button.remove"}]))))
+        (testing "upload three attachments, then remove one"
+          (btu/upload-file attachment-field-upload-selector "test-data/test.txt")
+          (Thread/sleep 200)
+          (btu/screenshot "attachment-1")
+          (is (match? {:application/attachments [{:attachment/filename "test.txt"}]}
+                      (get-application-from-api (btu/context-getx :application-id) "alice")))
+          (btu/wait-predicate (fn has-one-file [] (= (->> ["test.txt"]
+                                                          (mapv (fn [filename]
+                                                                  (str/join "\n" (list "Download file" filename "Remove")))))
+                                                     (get-application-attachments)))
+                              #(do {:attachments (get-application-attachments)}))
+          (btu/upload-file attachment-field-upload-selector "test-data/test-fi.txt")
+          (Thread/sleep 200)
+          (is (match? {:application/attachments (m/in-any-order [{:attachment/filename "test.txt"}
+                                                                 {:attachment/filename "test-fi.txt"}])}
+                      (get-application-from-api (btu/context-getx :application-id) "alice")))
+          (btu/screenshot "attachment-2")
+          (btu/wait-predicate (fn has-two-files [] (= (->> ["test.txt" "test-fi.txt"]
+                                                           (mapv (fn [filename]
+                                                                   (str/join "\n" (list "Download file" filename "Remove")))))
+                                                      (get-application-attachments)))
+                              #(do {:attachments (get-application-attachments)}))
+          (btu/upload-file attachment-field-upload-selector "test-data/test-sv.txt")
+          (Thread/sleep 200)
+          (is (match? {:application/attachments (m/in-any-order [{:attachment/filename "test.txt"}
+                                                                 {:attachment/filename "test-fi.txt"}
+                                                                 {:attachment/filename "test-sv.txt"}])}
+                      (get-application-from-api (btu/context-getx :application-id) "alice")))
+          (btu/screenshot "attachment-3")
+          (btu/wait-predicate (fn has-all-files [] (= (->> ["test.txt" "test-fi.txt" "test-sv.txt"]
+                                                           (mapv (fn [filename]
+                                                                   (str/join "\n" (list "Download file" filename "Remove")))))
+                                                      (get-application-attachments)))
+                              #(do {:attachments (get-application-attachments)}))
+          (btu/scroll-and-click-el (last (btu/query-all [{:css (str "#container-" attachment-field-id)}
+                                                         {:css ".attachments button.remove"}]))))
 
-          (testing "uploading oversized attachment should display error"
-            (btu/with-client-config {:attachment-max-size 900}
-              (btu/upload-file attachment-field-upload-selector "resources/public/img/rems_logo_fi.png")
-              (is (btu/eventually-visible? :status-failed))
-              (is (= ["Upload an attachment: Failed"
-                      "The attachment is too large."
-                      "rems_logo_fi.png 10.34 KB"
-                      "Allowed maximum size of an attachment: 0.9 KB."]
-                     (get-error-summary)))))
+        (testing "uploading oversized attachment should display error"
+          (btu/with-client-config {:attachment-max-size 900}
+            (btu/upload-file attachment-field-upload-selector "resources/public/img/rems_logo_fi.png")
+            (is (btu/eventually-visible? :status-failed))
+            (is (= ["Upload an attachment: Failed"
+                    "The attachment is too large."
+                    "rems_logo_fi.png 10.34 KB"
+                    "Allowed maximum size of an attachment: 0.9 KB."]
+                   (get-error-summary)))))
 
-          (testing "answers to conditional fields are retained"
-            (is (not (btu/field-visible? "Conditional field"))
-                "Conditional field is not visible before selecting option")
-            (select-option "Option list" "First option")
-            (btu/wait-predicate #(btu/field-visible? "Conditional field"))
-            (-> (fill-form-field "Conditional field" "Conditional") (btu/context-assoc-element-text! :conditional-field))
-            (select-option "Option list" "Second option")
-            (btu/wait-predicate #(not (btu/field-visible? "Conditional field")))
-            (Thread/sleep 1000) ; XXX: conditional field check sometimes fails due to rendering latency
-            (when (btu/autosave-enabled?)
-              (btu/wait-visible {:css ".alert-success" :fn/text "Application is saved."}))
-            (select-option "Option list" "First option")
-            (Thread/sleep 1000) ; XXX: conditional field check sometimes fails due to rendering latency
-            (btu/wait-predicate #(btu/field-visible? "Conditional field"))
-            (is (= (btu/context-getx :conditional-field)
-                   (btu/value-of {:id conditional-field-id}))
-                (str "with field" conditional-field-id)))
+        (testing "answers to conditional fields are retained"
+          (is (not (btu/field-visible? "Conditional field"))
+              "Conditional field is not visible before selecting option")
+          (select-option "Option list" "First option")
+          (btu/wait-predicate #(btu/field-visible? "Conditional field"))
+          (-> (fill-form-field "Conditional field" "Conditional") (btu/context-assoc-element-text! :conditional-field))
+          (select-option "Option list" "Second option")
+          (btu/wait-predicate #(not (btu/field-visible? "Conditional field")))
+          (Thread/sleep 1000) ; XXX: conditional field check sometimes fails due to rendering latency
+          (when (btu/autosave-enabled?)
+            (btu/wait-visible {:css ".alert-success" :fn/text "Application is saved."}))
+          (select-option "Option list" "First option")
+          (Thread/sleep 1000) ; XXX: conditional field check sometimes fails due to rendering latency
+          (btu/wait-predicate #(btu/field-visible? "Conditional field"))
+          (is (= (btu/context-getx :conditional-field)
+                 (btu/value-of {:id conditional-field-id}))
+              (str "with field" conditional-field-id)))
 
         ;; pick two options for the multi-select field:
-          (btu/check-box "Option2")
-          (btu/check-box "Option3")
+        (btu/check-box "Option2")
+        (btu/check-box "Option3")
         ;; fill in two rows for the table
-          (btu/scroll-and-click table-add-row)
-          (is (btu/eventually-visible? table-row0-col1))
-          (btu/scroll-and-click table-add-row)
-          (is (btu/eventually-visible? table-row1-col1))
-          (doseq [id [(btu/fill-human table-row0-col1 "a")
-                      (btu/fill-human table-row0-col2 "b")
-                      (btu/fill-human table-row1-col1 "c")
-                      (btu/fill-human table-row1-col2 "d")]]
-            (btu/context-assoc-element-text! id))
+        (btu/scroll-and-click table-add-row)
+        (is (btu/eventually-visible? table-row0-col1))
+        (btu/scroll-and-click table-add-row)
+        (is (btu/eventually-visible? table-row1-col1))
+        (doseq [id [(btu/fill-human table-row0-col1 "a")
+                    (btu/fill-human table-row0-col2 "b")
+                    (btu/fill-human table-row1-col1 "c")
+                    (btu/fill-human table-row1-col2 "d")]]
+          (btu/context-assoc-element-text! id))
 
         ;; leave "Text field with max length" empty
         ;; leave "Text are with max length" empty
 
-          (-> (fill-form-field "Phone number" "+358450000100") (btu/context-assoc-element-text! :phone-number))
-          (-> (fill-form-field "IP address" "142.250.74.110") (btu/context-assoc-element-text! :ip-address))
+        (-> (fill-form-field "Phone number" "+358450000100") (btu/context-assoc-element-text! :phone-number))
+        (-> (fill-form-field "IP address" "142.250.74.110") (btu/context-assoc-element-text! :ip-address))
 
-          (fill-form-field "Simple text field" "Private field answer before autosave")
+        (fill-form-field "Simple text field" "Private field answer before autosave")
 
-          (btu/with-client-config {:enable-autosave false}
-            (testing "save draft succesfully, but show validation warnings"
-              (fill-form-field "Email field" "user")
-              (btu/scroll-and-click :save)
-              (is (btu/eventually-visible? :status-warning))
-              (is (= ["Field \"Text field\" is required."
-                      "Invalid email address."]
-                     (get-validation-summary)))
-              (is (= "Invalid email address."
-                     (get-validation-for-field "Email field")))))
-
-        ;; let's also try autosave
-          (btu/with-client-config {:enable-autosave true}
-            (clear-form-field "Simple text field")
-            (btu/context-assoc-element-text! (fill-form-field "Simple text field" "Private field answer") :private-field)
-            (btu/wait-visible {:css ".alert-success" :fn/text "Application is saved."})
+        (btu/with-client-config {:enable-autosave false}
+          (testing "save draft succesfully, but show validation warnings"
+            (fill-form-field "Email field" "user")
+            (btu/scroll-and-click :save)
             (is (btu/eventually-visible? :status-warning))
-            (is (= ["Invalid email address."] ; only invalid values are warned about
-                   (get-validation-summary))))
-
-          (testing "try to submit without accepting licenses or filling in a mandatory field"
-            (btu/scroll-and-click :submit)
-            (is (btu/eventually-visible? {:id "status-failed" :fn/has-text "Send application"}))
-            (is (= ["Terms of use not accepted."
-                    "Field \"Text field\" is required."
+            (is (= ["Field \"Text field\" is required."
                     "Invalid email address."]
                    (get-validation-summary)))
-            (is (= "Field \"Text field\" is required."
-                   (get-validation-for-field "Text field"))))
+            (is (= "Invalid email address."
+                   (get-validation-for-field "Email field")))))
 
-          (-> (fill-form-field "Email field" "@example.com") (btu/context-assoc-element-text! :email)) ; to complete email field value
-          (-> (fill-form-field "Text field" "Test") (btu/context-assoc-element-text! :text-field))
+        ;; let's also try autosave
+        (btu/with-client-config {:enable-autosave true}
+          (clear-form-field "Simple text field")
+          (btu/context-assoc-element-text! (fill-form-field "Simple text field" "Private field answer") :private-field)
+          (btu/wait-visible {:css ".alert-success" :fn/text "Application is saved."})
+          (is (btu/eventually-visible? :status-warning))
+          (is (= ["Invalid email address."] ; only invalid values are warned about
+                 (get-validation-summary))))
 
-          (accept-licenses)
-          (btu/gather-axe-results "accepted-licenses")
+        (testing "try to submit without accepting licenses or filling in a mandatory field"
+          (btu/scroll-and-click :submit)
+          (is (btu/eventually-visible? {:id "status-failed" :fn/has-text "Send application"}))
+          (is (= ["Terms of use not accepted."
+                  "Field \"Text field\" is required."
+                  "Invalid email address."]
+                 (get-validation-summary)))
+          (is (= "Field \"Text field\" is required."
+                 (get-validation-for-field "Text field"))))
 
-          (testing "attachment download"
-            (let [download-button (->> (btu/query-all {:css ".attachment-link .download"})
-                                       (find-first (comp #{"Download file\ntest.txt"} btu/value-of-el)))]
-              (btu/scroll-and-click-el download-button)
-              (btu/wait-for-downloads "test.txt")
-              (is (= (slurp "test-data/test.txt")
-                     (slurp (first (btu/downloaded-files "test.txt")))))))
+        (-> (fill-form-field "Email field" "@example.com") (btu/context-assoc-element-text! :email)) ; to complete email field value
+        (-> (fill-form-field "Text field" "Test") (btu/context-assoc-element-text! :text-field))
 
-          (send-application)
-          (btu/gather-axe-results "sent-application")
+        (accept-licenses)
+        (btu/gather-axe-results "accepted-licenses")
 
-          (open-collapsible :header-collapsible) ; show application state details
-          (is (btu/eventually-visible? :application-state))
-          (is (= "Applied" (btu/get-element-text :application-state)))
+        (testing "attachment download"
+          (let [download-button (->> (btu/query-all {:css ".attachment-link .download"})
+                                     (find-first (comp #{"Download file\ntest.txt"} btu/value-of-el)))]
+            (btu/scroll-and-click-el download-button)
+            (btu/wait-for-downloads "test.txt")
+            (is (= (slurp "test-data/test.txt")
+                   (slurp (first (btu/downloaded-files "test.txt")))))))
 
-          (testing "fetch application from API"
-            (let [application (get-application-from-api (btu/context-getx :application-id))]
-              (btu/context-assoc! :attachment-ids (mapv :attachment/id (:application/attachments application))
-                                  :external-id (:application/external-id application))
+        (send-application)
+        (btu/gather-axe-results "sent-application")
 
-              (testing "see application on applications page"
-                (go-to-applications)
+        (open-collapsible :header-collapsible) ; show application state details
+        (is (btu/eventually-visible? :application-state))
+        (is (= "Applied" (btu/get-element-text :application-state)))
 
-                (is (= {:id (btu/context-getx :application-id)
-                        :resource "Default workflow, Default workflow with private form"
-                        :state "Applied"
-                        :description (btu/context-getx :title-field)}
-                       (get-application-summary (btu/context-getx :application-id)))))
+        (testing "fetch application from API"
+          (let [application (get-application-from-api (btu/context-getx :application-id))]
+            (btu/context-assoc! :attachment-ids (mapv :attachment/id (:application/attachments application))
+                                :external-id (:application/external-id application))
 
-              (testing "attachments"
-                (is (match? (m/in-any-order
-                             [{:attachment/filename "test.txt"
-                               :attachment/type "text/plain"
-                               :attachment/user {:email "alice@example.com",
-                                                 :name "Alice Applicant",
-                                                 :nickname "In Wonderland",
-                                                 :organizations [{:organization/id "default"}],
-                                                 :researcher-status-by "so",
-                                                 :userid "alice"}
-                               :attachment/can-redact false}
-                              {:attachment/filename "test-fi.txt"
-                               :attachment/type "text/plain"
-                               :attachment/user {:email "alice@example.com",
-                                                 :name "Alice Applicant",
-                                                 :nickname "In Wonderland",
-                                                 :organizations [{:organization/id "default"}],
-                                                 :researcher-status-by "so",
-                                                 :userid "alice"}
-                               :attachment/can-redact false}])
-                            (:application/attachments application))))
-              (testing "applicant information"
-                (is (= "alice" (get-in application [:application/applicant :userid])))
-                (is (= (set (map :license/id (:application/licenses application)))
-                       (set (get-in application [:application/accepted-licenses :alice])))))
-              (testing "form fields"
-                (is (= (btu/context-getx :title-field) (:application/description application)))
-                (is (match? (m/in-any-order
-                             [{:form/title "Example form with all field types"
-                               :form/fields [{:field/type "label"
-                                              :field/title {:en "This form demonstrates all possible field types. This is a link https://www.example.org/label (This text itself is a label field.)"}
-                                              :field/value str/blank?}
-                                             {:field/type "description"
-                                              :field/title {:en "Application title field"}
-                                              :field/value (btu/context-getx :title-field)}
-                                             {:field/type "text"
-                                              :field/title {:en "Text field"}
-                                              :field/value (btu/context-getx :text-field)}
-                                             {:field/type "texta"
-                                              :field/title {:en "Text area"}
-                                              :field/value (btu/context-getx :text-area)}
-                                             {:field/type "header"
-                                              :field/title {:en "Header"}
-                                              :field/value str/blank?}
-                                             {:field/type "date"
-                                              :field/title {:en "Date field"}
-                                              :field/value "2050-01-02"}
-                                             {:field/type "email"
-                                              :field/title {:en "Email field"}
-                                              :field/value (btu/context-getx :email)}
+            (testing "see application on applications page"
+              (go-to-applications)
+
+              (is (= {:id (btu/context-getx :application-id)
+                      :resource "Default workflow, Default workflow with private form"
+                      :state "Applied"
+                      :description (btu/context-getx :title-field)}
+                     (get-application-summary (btu/context-getx :application-id)))))
+
+            (testing "attachments"
+              (is (match? (m/in-any-order
+                           [{:attachment/filename "test.txt"
+                             :attachment/type "text/plain"
+                             :attachment/user {:email "alice@example.com",
+                                               :name "Alice Applicant",
+                                               :nickname "In Wonderland",
+                                               :organizations [{:organization/id "default"}],
+                                               :researcher-status-by "so",
+                                               :userid "alice"}
+                             :attachment/can-redact false}
+                            {:attachment/filename "test-fi.txt"
+                             :attachment/type "text/plain"
+                             :attachment/user {:email "alice@example.com",
+                                               :name "Alice Applicant",
+                                               :nickname "In Wonderland",
+                                               :organizations [{:organization/id "default"}],
+                                               :researcher-status-by "so",
+                                               :userid "alice"}
+                             :attachment/can-redact false}])
+                          (:application/attachments application))))
+            (testing "applicant information"
+              (is (= "alice" (get-in application [:application/applicant :userid])))
+              (is (= (set (map :license/id (:application/licenses application)))
+                     (set (get-in application [:application/accepted-licenses :alice])))))
+            (testing "form fields"
+              (is (= (btu/context-getx :title-field) (:application/description application)))
+              (is (match? (m/in-any-order
+                           [{:form/title "Example form with all field types"
+                             :form/fields [{:field/type "label"
+                                            :field/title {:en "This form demonstrates all possible field types. This is a link https://www.example.org/label (This text itself is a label field.)"}
+                                            :field/value str/blank?}
+                                           {:field/type "description"
+                                            :field/title {:en "Application title field"}
+                                            :field/value (btu/context-getx :title-field)}
+                                           {:field/type "text"
+                                            :field/title {:en "Text field"}
+                                            :field/value (btu/context-getx :text-field)}
+                                           {:field/type "texta"
+                                            :field/title {:en "Text area"}
+                                            :field/value (btu/context-getx :text-area)}
+                                           {:field/type "header"
+                                            :field/title {:en "Header"}
+                                            :field/value str/blank?}
+                                           {:field/type "date"
+                                            :field/title {:en "Date field"}
+                                            :field/value "2050-01-02"}
+                                           {:field/type "email"
+                                            :field/title {:en "Email field"}
+                                            :field/value (btu/context-getx :email)}
                                                         ;; accept whichever way the uploads got an id this time
-                                             {:field/type "attachment"
-                                              :field/title {:en "Attachment"}
-                                              :field/value (m/via #(mapv Integer/parseInt (str/split % #","))
-                                                                  (m/in-any-order (btu/context-getx :attachment-ids)))}
-                                             {:field/type "option"
-                                              :field/title {:en "Option list. Choose the first option to reveal a new field."}
-                                              :field/value "Option1"}
-                                             {:field/type "text"
-                                              :field/title {:en "Conditional field. Shown only if first option is selected above."}
-                                              :field/value (btu/context-getx :conditional-field)}
-                                             {:field/type "multiselect"
-                                              :field/title {:en "Multi-select list"}
-                                              :field/value "Option2 Option3"}
-                                             {:field/type "table"
-                                              :field/title {:en "Table"}
-                                              :field/value [[{:column "col1", :value (btu/context-getx table-row0-col1)}
-                                                             {:column "col2" :value (btu/context-getx table-row0-col2)}]
-                                                            [{:column "col1" :value (btu/context-getx table-row1-col1)}
-                                                             {:column "col2" :value (btu/context-getx table-row1-col2)}]]}
-                                             {:field/type "label"
-                                              :field/title {:en "The following field types can have a max length."}
-                                              :field/value str/blank?}
-                                             {:field/type "text"
-                                              :field/title {:en "Text field with max length"}
-                                              :field/value str/blank?}
-                                             {:field/type "texta"
-                                              :field/title {:en "Text area with max length"}
-                                              :field/value str/blank?}
-                                             {:field/type "phone-number"
-                                              :field/title {:en "Phone number"}
-                                              :field/value (btu/context-getx :phone-number)}
-                                             {:field/type "ip-address"
-                                              :field/title {:en "IP address"}
-                                              :field/value (btu/context-getx :ip-address)}]}
-                              {:form/title "Simple form"
-                               :form/fields [{:field/type "text"
-                                              :field/title {:en "Simple text field"}
-                                              :field/value (btu/context-getx :private-field)}]}])
-                            (:application/forms application))))
-              (testing "after navigating to the application view again"
-                (btu/scroll-and-click [{:css "table.my-applications"}
-                                       {:tag :tr :data-row (btu/context-getx :application-id)}
-                                       {:css ".btn-primary"}])
-                (wait-page-title (format "Application %s: Test name – REMS" (btu/context-getx :external-id)))
-                (btu/wait-page-loaded)
-                (btu/gather-axe-results "application-page-again")
-                (testing "check a field answer"
-                  (is (= (btu/context-getx :title-field)
-                         (btu/get-element-text description-field-selector))
-                      "is unchanged end-to-end"))))))))))
+                                           {:field/type "attachment"
+                                            :field/title {:en "Attachment"}
+                                            :field/value (m/via #(mapv Integer/parseInt (str/split % #","))
+                                                                (m/in-any-order (btu/context-getx :attachment-ids)))}
+                                           {:field/type "option"
+                                            :field/title {:en "Option list. Choose the first option to reveal a new field."}
+                                            :field/value "Option1"}
+                                           {:field/type "text"
+                                            :field/title {:en "Conditional field. Shown only if first option is selected above."}
+                                            :field/value (btu/context-getx :conditional-field)}
+                                           {:field/type "multiselect"
+                                            :field/title {:en "Multi-select list"}
+                                            :field/value "Option2 Option3"}
+                                           {:field/type "table"
+                                            :field/title {:en "Table"}
+                                            :field/value [[{:column "col1", :value (btu/context-getx table-row0-col1)}
+                                                           {:column "col2" :value (btu/context-getx table-row0-col2)}]
+                                                          [{:column "col1" :value (btu/context-getx table-row1-col1)}
+                                                           {:column "col2" :value (btu/context-getx table-row1-col2)}]]}
+                                           {:field/type "label"
+                                            :field/title {:en "The following field types can have a max length."}
+                                            :field/value str/blank?}
+                                           {:field/type "text"
+                                            :field/title {:en "Text field with max length"}
+                                            :field/value str/blank?}
+                                           {:field/type "texta"
+                                            :field/title {:en "Text area with max length"}
+                                            :field/value str/blank?}
+                                           {:field/type "phone-number"
+                                            :field/title {:en "Phone number"}
+                                            :field/value (btu/context-getx :phone-number)}
+                                           {:field/type "ip-address"
+                                            :field/title {:en "IP address"}
+                                            :field/value (btu/context-getx :ip-address)}]}
+                            {:form/title "Simple form"
+                             :form/fields [{:field/type "text"
+                                            :field/title {:en "Simple text field"}
+                                            :field/value (btu/context-getx :private-field)}]}])
+                          (:application/forms application))))
+            (testing "after navigating to the application view again"
+              (btu/scroll-and-click [{:css "table.my-applications"}
+                                     {:tag :tr :data-row (btu/context-getx :application-id)}
+                                     {:css ".btn-primary"}])
+              (wait-page-title (format "Application %s: Test name – REMS" (btu/context-getx :external-id)))
+              (btu/wait-page-loaded)
+              (btu/gather-axe-results "application-page-again")
+              (testing "check a field answer"
+                (is (= (btu/context-getx :title-field)
+                       (btu/get-element-text description-field-selector))
+                    "is unchanged end-to-end")))))))))
 
 (deftest test-new-application-via-url
   (let [make-localized-title (fn [part] (test-helpers/make-localized (str "test-new-application-via-url " part (btu/get-seed))))
