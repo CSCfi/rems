@@ -666,7 +666,7 @@
 ;;; tests
 
 (deftest test-new-application
-  (with-redefs [rems.config/env (assoc rems.config/env :multi-user-editing-poll-timeout-s 10)]
+  (with-redefs [rems.config/env (assoc rems.config/env :multi-user-editing-poll-timeout-s 2)]
     (btu/with-postmortem
       (login-as "alice")
 
