@@ -33,6 +33,8 @@
               :when (= (:application-id client-state) application-id)
               :let [^ArrayBlockingQueue q (:queue client-state)]
               :when q]
+        (when (:enable-extended-logging env)
+          (log/info "queuing message for " (get-in client-state [:user :userid]) ": " message))
         ;; we only offer a value so that we don't block
         (.offer q message)))))
 
