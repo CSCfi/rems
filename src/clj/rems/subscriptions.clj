@@ -80,32 +80,36 @@
     ;; cleanup
     (application-subscribers-timeout!)
     ;; return results or wait
-    (merge
+    (let [ret
+          (merge
      ;; constant data
-     {:status :all-quiet
-      :client-id client-id
-      :user-id user-id}
+           {:status :all-quiet
+            :client-id client-id
+            :user-id user-id}
      ;; command data
-     (if existing-client-state ; NB: this means the first request returns immediately, the next polls the queue until timeout
-       (when-some [message (.poll queue (:multi-user-editing-poll-timeout-s env) TimeUnit/SECONDS)]
+           (if existing-client-state ; NB: this means the first request returns immediately, the next polls the queue until timeout
+             (when-some [message (.poll queue (:multi-user-editing-poll-timeout-s env) TimeUnit/SECONDS)]
          ;; subscribed application has been updated
-         (when (:application-update message)
-           (let [{:keys [application command]} (:application-update message)]
-             {:status :updated
-              :application-update (merge
+               (when (:application-update message)
+                 (let [{:keys [application command]} (:application-update message)]
+                   {:status :updated
+                    :application-update (merge
                                    ;; always provide id and update clients
-                                   {:application-id application-id
-                                    :clients (get-application-subscribed-clients application-id)}
+                                         {:application-id application-id
+                                          :clients (get-application-subscribed-clients application-id)}
                                    ;; if command happened
-                                   (when (and application command)
-                                     (if (= :application.command/save-draft (:type command))
-                                       (let [personalized-application (applications/personalize-application-for-user user-id application)]
-                                         (merge {:field-values (mapv #(select-keys % [:form :field :value]) (:field-values command))}
-                                                (when-let [attachments (:application/attachments personalized-application)]
-                                                  {:application/attachments attachments})))
-                                       {:full-reload false})))})))
+                                         (when (and application command)
+                                           (if (= :application.command/save-draft (:type command))
+                                             (let [personalized-application (applications/personalize-application-for-user user-id application)]
+                                               (merge {:field-values (mapv #(select-keys % [:form :field :value]) (:field-values command))}
+                                                      (when-let [attachments (:application/attachments personalized-application)]
+                                                        {:application/attachments attachments})))
+                                             {:full-reload false})))})))
        ;; initial request to an application returns base info
-       (when application-id
-         {:status :updated
-          :application-update {:application-id application-id
-                               :clients (get-application-subscribed-clients application-id)}})))))
+             (when application-id
+               {:status :updated
+                :application-update {:application-id application-id
+                                     :clients (get-application-subscribed-clients application-id)}})))]
+      (when (:enable-extended-logging env)
+        (log/info ret))
+      ret)))

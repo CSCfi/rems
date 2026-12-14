@@ -13,6 +13,7 @@
             [clojure.string :as str]
             [clojure.test :refer [compose-fixtures deftest is testing
                                   use-fixtures]]
+            [clojure.tools.logging :as log]
             [matcher-combinators.matchers :as m]
             [matcher-combinators.test]
             [medley.core :refer [find-first]]
@@ -739,6 +740,7 @@
           ;;                 ["Disease (MONDO)" "MONDO:0000015"]]))))))
 
           (testing "upload three attachments, then remove one"
+            (log/info "uploading test.txt")
             (btu/upload-file attachment-field-upload-selector "test-data/test.txt")
             (Thread/sleep 200)
             (btu/screenshot "attachment-1")
@@ -749,6 +751,8 @@
                                                                     (str/join "\n" (list "Download file" filename "Remove")))))
                                                        (get-application-attachments)))
                                 #(do {:attachments (get-application-attachments)}))
+            (log/info "uploading test-fi.txt")
+
             (btu/upload-file attachment-field-upload-selector "test-data/test-fi.txt")
             (Thread/sleep 200)
             (is (match? {:application/attachments (m/in-any-order [{:attachment/filename "test.txt"}
@@ -760,6 +764,7 @@
                                                                      (str/join "\n" (list "Download file" filename "Remove")))))
                                                         (get-application-attachments)))
                                 #(do {:attachments (get-application-attachments)}))
+            (log/info "uploading test-sv.txt")
             (btu/upload-file attachment-field-upload-selector "test-data/test-sv.txt")
             (Thread/sleep 200)
             (is (match? {:application/attachments (m/in-any-order [{:attachment/filename "test.txt"}

@@ -74,4 +74,4 @@
  :enable-voting true
  :enable-processing-states true
  :multi-user-editing-poll-timeout-s 2
-}
+ :enable-extended-logging true}
