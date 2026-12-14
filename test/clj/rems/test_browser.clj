@@ -768,9 +768,9 @@
                         (get-application-from-api (btu/context-getx :application-id) "alice")))
             (btu/screenshot "attachment-3")
             (btu/wait-predicate (fn has-three-files [] (= (->> ["test.txt" "test-fi.txt" "test-sv.txt"]
-                                                             (mapv (fn [filename]
-                                                                     (str/join "\n" (list "Download file" filename "Remove")))))
-                                                        (get-application-attachments)))
+                                                               (mapv (fn [filename]
+                                                                       (str/join "\n" (list "Download file" filename "Remove")))))
+                                                          (get-application-attachments)))
                                 #(do {:attachments (get-application-attachments)}))
             (btu/scroll-and-click-el (last (btu/query-all [{:css (str "#container-" attachment-field-id)}
                                                            {:css ".attachments button.remove"}]))))
