@@ -207,10 +207,12 @@
     (flash-message/clear-message! :aria-alert)
     (rf/dispatch [::set-validations errors warnings])
     (if-not success
-      (flash-message/show-default-error! :top-validation
-                                         description
-                                         [validations {:application application
-                                                       :errors errors}])
+            (do
+              (flash-message/show-default-error! :top-validation
+                                                 description
+                                                 [validations {:application application
+                                                               :errors errors}])
+              (flash-message/show-error! :aria-alert [:span description ": " [text :t.form/failed]]))
       (do
         (if (seq warnings)
           (flash-message/show-default-warning! :top-validation
