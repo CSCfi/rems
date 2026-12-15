@@ -207,17 +207,10 @@
     (flash-message/clear-message! :aria-alert)
     (rf/dispatch [::set-validations errors warnings])
     (if-not success
-            (let [content [validations {:application application
-                                        :errors errors}]]
-              (flash-message/show-default-error! :top-validation
-                                                 description
-                                                 content)
-;              TODO: Content is sometimes links? Check where else this comes up than submitting.
-              (flash-message/show-error! :aria-alert
-                                         (into [:<>
-                                                [:div#status-failed.flash-message-title description ": " [text :t.form/failed]]]
-                                               [content])))
-
+      (flash-message/show-default-error! :top-validation
+                                         description
+                                         [validations {:application application
+                                                       :errors errors}])
       (do
         (if (seq warnings)
           (flash-message/show-default-warning! :top-validation
