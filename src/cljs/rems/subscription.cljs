@@ -54,5 +54,6 @@
 
 (defn open-server-connection! []
   (let [client-id (random-uuid)]
+    (reset! rems.globals/client-id client-id)
     (rf/dispatch [::set-client-id client-id])
     (rf/dispatch [::long-poll])))

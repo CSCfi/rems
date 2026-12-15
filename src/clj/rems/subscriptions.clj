@@ -5,8 +5,10 @@
             [medley.core :refer [remove-vals]]
             [rems.common.util :refer [getx getx-in]]
             [rems.config :refer [env]]
+            [rems.context :as context]
             [rems.db.applications :as applications]
-            [rems.db.users :as users])
+            [rems.db.users :as users]
+            [rems.util])
   (:import [java.util.concurrent ArrayBlockingQueue TimeUnit]
            [org.joda.time Period]))
 
@@ -23,18 +25,26 @@
                            (or (not last-seen)
                                (time/before? last-seen too-old))) %))))
 
+(defn get-client-state [client-id]
+  (get-in @subscribers-a [:clients client-id]))
+
+(defn client-id-belongs-to-user? [client-id userid]
+  (when-let [client-state (get-client-state client-id)]
+    (tap> client-state)
+    (= userid (getx-in client-state [:user :userid]))))
+
 (defn notify-update
   "Notifies any possibly listening clients the application state has changed."
   [message]
-  ;; notify specific subscribers
   (when-let [application-id (get-in message [:application-update :application :application/id])]
-    (let [subscribers @subscribers-a]
-      (doseq [[_client-id client-state] (get-in subscribers [:clients])
+    (let [{:keys [clients]} @subscribers-a]
+      (doseq [[client-id {{userid :userid} :user
+                          ^ArrayBlockingQueue q :queue
+                          :as client-state}] clients
               :when (= (:application-id client-state) application-id)
-              :let [^ArrayBlockingQueue q (:queue client-state)]
+              :when (not (and (= client-id context/*client-id*)
+                              (= userid (:userid context/*user*))))
               :when q]
-        (when (:enable-extended-logging env)
-          (log/info "queuing message for " (get-in client-state [:user :userid]) ": " message))
         ;; we only offer a value so that we don't block
         (.offer q message)))))
 
@@ -61,7 +71,7 @@
 
 (defn long-poll [client-id user-id application-id]
   ;; fetch existing client data
-  (let [existing-client-state (get-in @subscribers-a [:clients client-id])
+  (let [existing-client-state (get-client-state client-id)
         ^ArrayBlockingQueue queue
         (if existing-client-state
           (do (assert (= user-id (getx-in existing-client-state [:user :userid]))) ; don't let other users in even with right client-id
@@ -84,22 +94,22 @@
     ;; return results or wait
     (let [ret
           (merge
-     ;; constant data
+           ;; constant data
            {:status :all-quiet
             :client-id client-id
             :user-id user-id}
-     ;; command data
+           ;; command data
            (if existing-client-state ; NB: this means the first request returns immediately, the next polls the queue until timeout
              (when-some [message (.poll queue (:multi-user-editing-poll-timeout-s env) TimeUnit/SECONDS)]
-         ;; subscribed application has been updated
+               ;; subscribed application has been updated
                (when (:application-update message)
                  (let [{:keys [application command]} (:application-update message)]
                    {:status :updated
                     :application-update (merge
-                                   ;; always provide id and update clients
+                                          ;; always provide id and update clients
                                          {:application-id application-id
                                           :clients (get-application-subscribed-clients application-id)}
-                                   ;; if command happened
+                                         ;; if command happened
                                          (when (and application command)
                                            (if (= :application.command/save-draft (:type command))
                                              (let [personalized-application (applications/personalize-application-for-user user-id application)]
@@ -107,7 +117,7 @@
                                                       (when-let [attachments (:application/attachments personalized-application)]
                                                         {:application/attachments attachments})))
                                              {:full-reload false})))})))
-       ;; initial request to an application returns base info
+             ;; initial request to an application returns base info
              (when application-id
                {:status :updated
                 :application-update {:application-id application-id
