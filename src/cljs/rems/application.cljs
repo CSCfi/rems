@@ -149,11 +149,34 @@
    {:db (update db ::application fetcher/started)}))
 
 (rf/reg-event-db
+ ::clear-dirty-fields
+ (fn [db [_ sent]]
+   (update-in db [::edit-application :dirty-fields]
+              (fn [dirty]
+                (reduce (fn [dirty {:keys [form field value]}]
+                          (if (= value (get-in db [::edit-application :field-values form field]))
+                            (disj dirty [form field])
+                            dirty))
+                        dirty
+                        sent)))))
+
+(defn update-unless-dirty
+  [current-vals dirty field-values]
+  (reduce (fn [acc {:keys [form field value]}]
+            (if (contains? dirty [form field])
+              acc ; do nothing -- keep the user's unsaved edit
+              (assoc-in acc [form field] value)))
+          current-vals
+          field-values))
+
+(rf/reg-event-db
  ::update-edit-application
  (fn [db [_ field-values]]
-   (let [field-values-by-form-field (->> field-values
-                                         (build-index {:keys [:form :field] :value-fn :value}))]
-     (assoc-in db [::edit-application :field-values] field-values-by-form-field))))
+   (update-in db
+              [::edit-application :field-values]
+              update-unless-dirty
+              (get-in db [::edit-application :dirty-fields] #{})
+              field-values)))
 
 (rf/reg-event-db
  ::update-application-attachments
@@ -207,7 +230,8 @@
                                   :field-values field-values-by-form-field
                                   :show-diff {}
                                   :validation nil
-                                  :attachment-status {}})))
+                                  :attachment-status {}
+                                  :dirty-fields #{}})))
 
 
 (rf/reg-event-fx
@@ -290,13 +314,17 @@
 
 (defn- save-draft! [description application edit-application handler & [{:keys [error-handler]}]]
   (flash-message/clear-message! :actions)
-  (post! "/api/applications/save-draft"
-         {:params {:application-id (:application/id application)
-                   :field-values (field-values-to-api application (:field-values edit-application))
-                   :duo-codes (duo-codes-to-api (vals (:duo-codes edit-application)))}
-          :handler handler
-          :error-handler (or error-handler
-                             (flash-message/default-error-handler :actions description))}))
+  (let [sent-field-values (field-values-to-api application (:field-values edit-application))]
+    (post! "/api/applications/save-draft"
+           {:params {:application-id (:application/id application)
+                     :field-values sent-field-values
+                     :duo-codes (duo-codes-to-api (vals (:duo-codes edit-application)))}
+            :handler (fn [response]
+                       (when (:success response)
+                         (rf/dispatch [::clear-dirty-fields sent-field-values]))
+                       (handler response))
+            :error-handler (or error-handler
+                               (flash-message/default-error-handler :actions description))})))
 
 (rf/reg-event-fx
  ::save-application
@@ -452,7 +480,9 @@
 (rf/reg-event-db
  ::set-field-value
  (fn [db [_ form-id field-id value]]
-   (assoc-in db [::edit-application :field-values form-id field-id] value)))
+   (-> db
+       (assoc-in [::edit-application :field-values form-id field-id] value)
+       (update-in [::edit-application :dirty-fields] (fnil conj #{}) [form-id field-id]))))
 
 (rf/reg-event-db
  ::set-attachment-status
