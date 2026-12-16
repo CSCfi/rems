@@ -7,6 +7,8 @@ have notable changes.
 ## Unreleased
 
 Changes since v2.41
+### Changes
+- The Java EE/JNDI datasource configuration is no longer supported. Configure `:database-url` for both the REMS server and the `migrate` command before upgrading if you currently use JNDI. See [docs/installing-upgrading.md](docs/installing-upgrading.md).
 
 ### Additions
 - Reinstated all changes of v2.40: catalogue item hierarchy, new field in search index etc.
