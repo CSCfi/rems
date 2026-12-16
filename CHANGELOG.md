@@ -7,6 +7,7 @@ have notable changes.
 ## Unreleased
 
 Changes since v2.42
+- The Java EE/JNDI datasource configuration is no longer supported. Configure `:database-url` for both the REMS server and the `migrate` command before upgrading if you currently use JNDI. See [docs/installing-upgrading.md](docs/installing-upgrading.md).
 
 ## v2.42 "Baana" 2026-12-01
 
