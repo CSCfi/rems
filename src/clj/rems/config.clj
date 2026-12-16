@@ -1,6 +1,7 @@
 (ns rems.config
   (:require [clj-http.client :as http]
             [clojure.java.io :as io]
+            [clojure.string :as str]
             [clojure.test :refer :all]
             [clojure.tools.logging :as log]
             [cprop.core]
@@ -8,6 +9,7 @@
             [cprop.tools :refer [merge-maps]]
             [medley.core :refer [update-existing]]
             [mount.core :refer [defstate]]
+            [rems.auth.dpop :as dpop]
             [rems.application.schema :as application-schema]
             [rems.application.events :as events]
             [rems.json :as json])
@@ -45,6 +47,8 @@
   (-> config
       (update :email-retry-period #(Period/parse %))
       (update-existing :extra-pages (partial mapv #(update-existing % :roles set)))
+      (update-existing :oidc-dpop-private-jwk dpop/normalize-jwk)
+      (update-existing :oidc-dpop-public-jwk dpop/normalize-jwk)
       (update :disable-commands (partial mapv keyword))))
 
 (deftest test-parse-config
@@ -71,6 +75,14 @@
       (assert (.exists scanner) (str "Malware scanner path was set, but no file was found at: " path))
       (assert (.canExecute scanner) "Malware scanner cannot be executed by REMS"))))
 
+(defn- has-authorization-header? [headers]
+  (some (fn [header-name]
+          (= "authorization"
+             (str/lower-case (if (keyword? header-name)
+                               (name header-name)
+                               (str header-name)))))
+        (keys headers)))
+
 (deftest test-malware-scanner-validation
   (testing "validation passes if malware scanner path is nil"
     (validate-malware-scanner {:scanner-path nil}))
@@ -86,6 +98,9 @@
 
 ;; if we start doing more thorough validation, could use a schema instead
 (defn- validate-config [config]
+  (when-not (#{:fake :oidc :oidc+dpop} (:authentication config))
+    (throw (ex-info ":authentication must be :fake, :oidc or :oidc+dpop"
+                    {:authentication (:authentication config)})))
   (when-let [url (:public-url config)]
     (assert (.endsWith url "/")
             (str ":public-url should end with /:" (pr-str url))))
@@ -95,6 +110,13 @@
   (assert (contains? (set (:languages config)) (:default-language config))
           (str ":default-language should be one of :languages: "
                (pr-str (select-keys config [:default-language :languages]))))
+  (let [private-jwk (:oidc-dpop-private-jwk config)
+        public-jwk (:oidc-dpop-public-jwk config)]
+    (when (= :oidc+dpop (:authentication config))
+      (when-not (and private-jwk public-jwk)
+        (throw (ex-info "OIDC DPoP requires both :oidc-dpop-private-jwk and :oidc-dpop-public-jwk"
+                        {})))
+      (dpop/keypair private-jwk public-jwk)))
   (when (:oidc-domain config)
     (log/warn ":oidc-domain is deprecated, prefer :oidc-metadata-url"))
   (when-let [invalid-commands (seq (remove (set application-schema/command-names) (:disable-commands config)))]
@@ -102,18 +124,94 @@
     (log/warn "Supported-values:" (pr-str application-schema/command-names)))
   (validate-malware-scanner (:malware-scanning config))
   (doseq [target (:event-notification-targets config)]
-    (when-let [invalid-events (seq (remove (set events/event-types) (:event-types target)))]
-      (log/warn "Unrecognized event types in event notification target"
-                (pr-str target)
-                ":"
-                (pr-str invalid-events))
-      (log/warn "Supported event types:" (pr-str events/event-types))))
+    (when-not (map? target)
+      (throw (ex-info ":event-notification-targets entries must be maps"
+                      {:target target})))
+    (when (and (seq (:access-token-event-types target))
+               (has-authorization-header? (:headers target)))
+      (throw (ex-info "Event notification target cannot combine access token forwarding with an Authorization header"
+                      {})))
+    (doseq [[key event-types] [[:event-types (:event-types target)]
+                               [:access-token-event-types (:access-token-event-types target)]]]
+      (when-let [invalid-events (seq (remove (set events/event-types) event-types))]
+        (log/warn "Unrecognized event types in event notification target"
+                  (pr-str key)
+                  (pr-str target)
+                  ":"
+                  (pr-str invalid-events))
+        (log/warn "Supported event types:" (pr-str events/event-types)))))
   (when-let [unrecognized-keys (seq (->> (keys config)
                                          (remove (known-config-keys))
                                          (remove (system-properties-keys)) ; don't complain about system properties
                                          (remove (env-config-keys))))] ; don't complain about environment
     (log/warn "Unrecognized config keys: " (pr-str unrecognized-keys)))
   config)
+
+(deftest test-validate-oidc-dpop-and-notification-token-config
+  (let [base {:authentication :fake
+              :languages [:en]
+              :default-language :en
+              :event-notification-targets []}
+        {:keys [private-jwk public-jwk]} (dpop/generate-keypair)
+        dpop-config {:authentication :oidc+dpop
+                     :oidc-dpop-private-jwk private-jwk
+                     :oidc-dpop-public-jwk public-jwk}]
+    (is (= base (validate-config base)))
+    (is (= (merge base dpop-config)
+           (validate-config (merge base dpop-config))))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo
+                          #":authentication must be"
+                          (validate-config (assoc base :authentication :oidc-dpop)))
+        "invalid authentication modes are rejected")
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo
+                          #"requires both"
+                          (validate-config (assoc base :authentication :oidc+dpop)))
+        "DPoP requires both keys")
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo
+                          #"matching P-256"
+                          (validate-config (assoc (merge base dpop-config)
+                                                  :oidc-dpop-public-jwk (dissoc public-jwk :x))))
+        "private and public keys must match")
+    (is (= (assoc base
+                  :authentication :oidc
+                  :oidc-dpop-private-jwk private-jwk
+                  :oidc-dpop-public-jwk public-jwk)
+           (validate-config (assoc base
+                                   :authentication :oidc
+                                   :oidc-dpop-private-jwk private-jwk
+                                   :oidc-dpop-public-jwk public-jwk)))
+        "DPoP keys are inactive unless authentication is :oidc+dpop")
+    (is (= (assoc base :event-notification-targets
+                  [{:access-token-event-types [:application.event/submitted]}])
+           (validate-config
+            (assoc base :event-notification-targets
+                   [{:access-token-event-types [:application.event/submitted]}])))
+        "event types can be selected independently for access token forwarding")
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo
+                          #"entries must be maps"
+                          (validate-config
+                           (assoc base :event-notification-targets [:event-types])))
+        "notification targets must be maps")
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo
+                          #"cannot combine access token forwarding"
+                          (validate-config
+                           (assoc base :event-notification-targets
+                                  [{:access-token-event-types [:application.event/submitted]
+                                    :headers {"aUtHoRiZaTiOn" "configured"}}])))
+        "an Authorization header conflicts with selected token forwarding")
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo
+                          #"cannot combine access token forwarding"
+                          (validate-config
+                           (assoc base :event-notification-targets
+                                  [{:access-token-event-types [:application.event/submitted]
+                                    :headers {"Authorization" "configured"}}])))
+        "an Authorization header conflicts with selected access token forwarding")
+    (is (thrown? clojure.lang.ExceptionInfo
+                 (validate-config
+                  (assoc base :event-notification-targets
+                         [{:access-token-event-types [:application.event/submitted]
+                           :headers {:Authorization "configured"}}])))
+        "keyword Authorization header keys also conflict")))
 
 (defstate env :start (-> (load-config :resource "config-defaults.edn"
                                       ;; If the "rems.config" system property is not defined, the :file parameter will

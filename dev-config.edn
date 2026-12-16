@@ -4,16 +4,30 @@
  :test-database-url "postgresql://localhost/rems_test?user=rems_test"
  :search-index-path "target/search-index-dev"
  :theme-path "example-theme/theme.edn"
- :authentication :fake
+ ;:authentication :fake
  :log-authentication-details true
  ;; Open ID Connect settings
  ;; These allow login to http://localhost:3000/oidc-callback only
  ;; :authentication :oidc
  :oidc-userid-attributes [{:attribute "sub" :rename "elixirId"}
                           {:attribute "old_sub"}]
- :oidc-metadata-url "https://remsdev.eu.auth0.com/.well-known/openid-configuration"
- :oidc-client-id "65TIN1Joo6EvsHSPCN4zyCaxxPh0WJF1"
- :oidc-client-secret "e1yr9R_8WW3Xg03wm6wJ4UmNVVjiqdVhwFGvHhttyoRS3h04F4MGh0zRaV7vKm30"
+ ;:oidc-metadata-url "https://remsdev.eu.auth0.com/.well-known/openid-configuration"
+ ;:oidc-client-id "65TIN1Joo6EvsHSPCN4zyCaxxPh0WJF1"
+ ;:oidc-client-secret "e1yr9R_8WW3Xg03wm6wJ4UmNVVjiqdVhwFGvHhttyoRS3h04F4MGh0zRaV7vKm30"
+
+
+;; DPoP Testing, Remove before merge!!!
+ :authentication :oidc+dpop
+ :oidc-metadata-url "http://localhost:8080/realms/rems-test/.well-known/openid-configuration"
+ :oidc-client-id "rems-test"
+ :oidc-client-secret "a9Ig54el6WAmqERBAdJcivTb5F1MDg6bbITU9csdmnEZOdX8X45YcgnCNSXzH3MZWVop5s1TCZWtszcNJ1vfEY"
+ :oidc-use-state :csrf-token
+;; DPoP Event testing
+ :event-notification-targets
+ [{:url "http://localhost:9000/events"
+   :event-types [:application.event/approved]
+   :access-token-event-types [:application.event/approved]}]
+
  ;; some attributes that google oauth returns:
  :oidc-extra-attributes [{:attribute "nickname" :name {:en "Nickname" :fi "Lempinimi" :da "Kaldenavn"}}
                          {:attribute "picture"}

@@ -1,8 +1,10 @@
 (ns ^:integration rems.db.test-outbox
   (:require [clj-time.core :as time]
             [clojure.test :refer :all]
+            [rems.db.core :as db]
             [rems.db.testing :refer [test-db-fixture rollback-db-fixture]]
-            [rems.db.outbox])
+            [rems.db.outbox]
+            [rems.event-notification.credentials :as credentials])
   (:import [org.joda.time DateTime Duration DateTimeUtils]))
 
 (use-fixtures :once test-db-fixture)
@@ -109,3 +111,21 @@
                   (map :outbox/id)
                   sort))
           "successfully sent emails should be removed from the outbox"))))
+
+(deftest test-event-notification-credentials-are-encrypted-in-db
+  (let [token "outbox-access-token"
+        encrypted (credentials/encrypt {:access-token token
+                                        :access-token-type "Bearer"
+                                        :access-token-expires-at (+ (System/currentTimeMillis) 60000)})
+        id (rems.db.outbox/put! {:outbox/type :event-notification
+                                 :outbox/deadline (time/plus (time/now) (time/minutes 1))
+                                 :outbox/event-notification {:target {:url "https://notify.test/events"}
+                                                             :body {:event/id 1}
+                                                             :credentials encrypted}})
+        entry (rems.db.outbox/get-entry-by-id id)
+        raw-row (first (db/get-outbox {:ids [id]}))]
+    (is (= encrypted (get-in entry [:outbox/event-notification :credentials])))
+    (is (not (re-find (re-pattern token) (:outboxdata raw-row))))
+    (is (= token
+           (:access-token (credentials/decrypt
+                           (get-in entry [:outbox/event-notification :credentials])))))))

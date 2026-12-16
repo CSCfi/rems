@@ -8,7 +8,7 @@
 
 (defn login-component []
   (let [login-component (case (:authentication @rems.globals/config)
-                          :oidc (oidc/login-component)
+                          (:oidc :oidc+dpop) (oidc/login-component)
                           :fake (fake/login-component)
                           nil)]
     [:<>

@@ -53,12 +53,12 @@
 
 (defn- login-url []
   (case (:authentication env)
-    :oidc (oidc/login-url)
+    (:oidc :oidc+dpop) (oidc/login-url)
     :fake (fake-login/login-url)))
 
 (defn- logout-url []
   (case (:authentication env)
-    :oidc (oidc/logout-url)
+    (:oidc :oidc+dpop) (oidc/logout-url)
     :fake (fake-login/logout-url)))
 
 (defn auth-routes []
@@ -66,5 +66,5 @@
    (GET "/logout" _ (redirect (logout-url)))
    (GET "/login" _ (redirect (login-url)))
    (case (:authentication env)
-     :oidc oidc/routes
+     (:oidc :oidc+dpop) oidc/routes
      :fake fake-login/routes)))
