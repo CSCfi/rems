@@ -204,7 +204,7 @@
   (let [warnings (if warn-about-missing? warnings (remove (comp #{:t.form.validation/required} :type) warnings))]
     (flash-message/clear-message! :top-validation)
     (flash-message/clear-message! :actions)
-    (flash-message/clear-message! :aria-alert)
+    (flash-message/clear-message! :aria-status)
     (rf/dispatch [::set-validations errors warnings])
     (if-not success
             (do
@@ -212,7 +212,7 @@
                                                  description
                                                  [validations {:application application
                                                                :errors errors}])
-              (flash-message/show-error! :aria-alert [:span description ": " [text :t.form/failed]]))
+              (flash-message/show-error! :aria-status [:span description ": " [text :t.form/failed]]))
       (do
         (if (seq warnings)
           (flash-message/show-default-warning! :top-validation
