@@ -9,6 +9,9 @@ have notable changes.
 Changes since v2.42
 - The Java EE/JNDI datasource configuration is no longer supported. Configure `:database-url` for both the REMS server and the `migrate` command before upgrading if you currently use JNDI. See [docs/installing-upgrading.md](docs/installing-upgrading.md).
 
+### Additions
+- Optional `:application-intro` config to customize the intro text on the application page, either one text for all applications or per resource, with named intros shared by several resources and a default for the rest. Falls back to the `:t.applications/intro` translation. See `config-defaults.edn`.
+
 ## v2.42 "Baana" 2026-12-01
 
 ### Additions
