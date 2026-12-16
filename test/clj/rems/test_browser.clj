@@ -3048,21 +3048,18 @@
 
       (testing "update remains disabled when selecting all items with toggle-all"
         (btu/scroll-and-click {:id ":rems.administration.catalogue-items/catalogue-selection-toggle-all"})
-        (btu/wait-page-loaded)
-        (is (empty? (slurp-tds [:catalogue {:css "tr:has(td.selection *[aria-checked=true])"}])))
+        (btu/wait-predicate #(empty? (slurp-tds [:catalogue {:css "tr:has(td.selection *[aria-checked=true])"}])))
         (btu/scroll-and-click {:id ":rems.administration.catalogue-items/catalogue-selection-toggle-all"})
-        (btu/wait-page-loaded)
-        (is (not-empty (slurp-tds [:catalogue {:css "tr:has(td.selection *[aria-checked=true])"}])))
+        (btu/wait-predicate #(seq (slurp-tds [:catalogue {:css "tr:has(td.selection *[aria-checked=true])"}])))
         (is (btu/eventually-disabled? {:tag :button :id "update-catalogue-item"})))
 
       (testing "update is enabled when selecting all items under the user's organization with toggle-all"
         (btu/scroll-and-click {:id ":rems.administration.catalogue-items/catalogue-selection-toggle-all"})
         (btu/scroll-and-click {:fn/text "Own organization only"})
         (btu/scroll-and-click {:id ":rems.administration.catalogue-items/catalogue-selection-toggle-all"})
-        (btu/wait-page-loaded)
-        (is (= ["test-update-catalogue-item 4 EN"]
-               (mapv #(get % "name")
-                     (slurp-tds [:catalogue {:css "tr:has(td.selection *[aria-checked=true])"}]))))
+        (btu/wait-predicate #(= ["test-update-catalogue-item 4 EN"]
+                                (mapv (fn [td] (get td "name"))
+                                      (slurp-tds [:catalogue {:css "tr:has(td.selection *[aria-checked=true])"}]))))
         (is (btu/eventually-enabled? {:tag :button :id "update-catalogue-item"}))))
 
     (testing "edit buttons are not visible"
