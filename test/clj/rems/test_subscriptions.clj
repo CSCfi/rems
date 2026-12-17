@@ -304,3 +304,69 @@
                                  :frank-client-id m/absent}}
                       @rems.subscriptions/subscribers-a)
               "another 2 sec have elapsed and alice has timed out too"))))))
+
+
+(deftest test-queue-overflow
+  ;; Documents current behaviour: when a client's queue is full, `notify-update`
+  ;; drops the newest messages, so a client that falls behind on consuming their queue,
+  ;; say, from a spotty network connection and someone editing very quickly,
+  ;; ends up receiving stale field values.
+  (let [{application-id :application/id
+         [{form-id :form/id}] :application/forms} (rems.db.applications/get-application @application-id-a)]
+    (with-redefs [rems.config/env (assoc rems.config/env
+                                         :multi-user-editing-queue-capacity 3
+                                         :multi-user-editing-poll-timeout-s 1)]
+      (testing "frank subscribes, and the first poll creates a queue with capacity 3"
+        (long-poll :frank-client-id "frank" application-id)
+        (is (match? {:frank-client-id []}
+                    (peek-queues))))
+
+      (testing "alice saves five drafts while frank isn't polling"
+        (doseq [value ["draft 1"
+                       "draft 2"
+                       "draft 3 - this is the last update that gets through"
+                       "draft 4 - this will get dropped"
+                       "draft 5 - this also will get dropped"]]
+          (is (match? {:events [{:event/type :application.event/draft-saved}]}
+                      (test-helpers/command! {:actor "alice"
+                                              :type :application.command/save-draft
+                                              :application-id application-id
+                                              :field-values [{:form form-id :field "fld2" :value value}]}))))
+        (is (= "draft 5 - this also will get dropped"
+               (->> (rems.db.applications/get-application application-id)
+                    :application/forms
+                    (filter (comp #{form-id} :form/id))
+                    (mapcat :form/fields)
+                    (filter (comp #{"fld2"} :field/id))
+                    (some :field/value)))
+            "the application has the latest value"))
+
+      (testing "the queue is full and holds only the oldest messages"
+        (is (= 0 (.remainingCapacity ^ArrayBlockingQueue (get-in @rems.subscriptions/subscribers-a [:clients :frank-client-id :queue]))))
+        (is (match? {:frank-client-id [{:application-update {:command {:type :application.command/save-draft
+                                                                       :field-values [{:form form-id :field "fld2" :value "draft 1"}]}}}
+                                       {:application-update {:command {:type :application.command/save-draft
+                                                                       :field-values [{:form form-id :field "fld2" :value "draft 2"}]}}}
+                                       {:application-update {:command {:type :application.command/save-draft
+                                                                       :field-values [{:form form-id :field "fld2" :value "draft 3 - this is the last update that gets through"}]}}}
+                                       (m/mismatch
+                                        {:application-update {:command {:type :application.command/save-draft
+                                                                        :field-values [{:form form-id :field "fld2" :value "draft 4 - this will get dropped"}]}}})
+                                       (m/mismatch
+                                        {:application-update {:command {:type :application.command/save-draft
+                                                                        :field-values [{:form form-id :field "fld2" :value "draft 5 - this also will get dropped"}]}}})]}
+                    (peek-queues))
+            "draft 4 and draft 5 were dropped"))
+
+      (testing "frank drains the queue and ends up with a stale value"
+        (doseq [value ["draft 1"
+                       "draft 2"
+                       "draft 3 - this is the last update that gets through"]]
+          (is (match? {:status :updated
+                       :application-update {:application-id application-id
+                                            :field-values [{:field "fld2" :form form-id :value value}]}}
+                      (long-poll :frank-client-id "frank" application-id))))
+        (is (match? {:status :all-quiet
+                     :application-update m/absent}
+                    (long-poll :frank-client-id "frank" application-id))
+            "on fourth poll, all is quiet, so frank never learns about the dropped updates")))))
