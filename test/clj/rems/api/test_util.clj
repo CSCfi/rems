@@ -3,10 +3,9 @@
             [clojure.java.io :as io]
             [compojure.api.sweet :refer [GET]]
             [rems.api.util]
-            [rems.api.testing :refer [add-multipart api-fixture add-login-cookies assert-response-is-ok read-body]]
+            [rems.api.testing :refer [add-multipart api-and-users-fixture add-login-cookies assert-response-is-ok read-body]]
             [rems.context :as context]
             [rems.handler :refer [handler]]
-            [rems.service.test-data :as test-data]
             [ring.util.http-response :refer [ok]]
             [ring.mock.request :refer [header json-body request]]
             [rems.db.test-data-helpers :as test-helpers]
@@ -16,12 +15,7 @@
 
 (use-fixtures
   :each
-  api-fixture
-  ;; TODO should this fixture have a name?
-  (fn [f]
-    (test-data/create-test-api-key!)
-    (test-data/create-test-users-and-roles!)
-    (f)))
+  api-and-users-fixture)
 
 (deftest test-route-role-check
   (testing "no roles required"

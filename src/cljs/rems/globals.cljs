@@ -22,3 +22,5 @@
 (def theme "Map of theme key/value pairs." (r/cursor state [::theme]))
 
 (def translations "Map of translation key/value pairs, in all available languages." (r/cursor state [::translations]))
+
+(def client-id "Identity of this browser tab for multi-user editing." (r/cursor state [::client-id]))

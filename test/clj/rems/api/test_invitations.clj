@@ -11,12 +11,7 @@
 
 (use-fixtures
   :each
-  api-fixture
-  ;; TODO should this fixture have a name?
-  (fn [f]
-    (test-data/create-test-api-key!)
-    (test-data/create-test-users-and-roles!)
-    (f)))
+  api-and-users-fixture)
 
 (deftest test-invitation-flow
   (let [workflow-id (test-helpers/create-workflow! {})]
