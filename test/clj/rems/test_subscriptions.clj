@@ -1,5 +1,7 @@
 (ns ^:integration rems.test-subscriptions
   (:require [clojure.test :refer [are deftest is testing use-fixtures]]
+            [clojure.tools.logging]
+            [clojure.tools.logging.test :as log-test]
             [matcher-combinators.matchers :as m]
             [matcher-combinators.test]
             [rems.config]
@@ -307,10 +309,6 @@
 
 
 (deftest test-queue-overflow
-  ;; Documents current behaviour: when a client's queue is full, `notify-update`
-  ;; drops the newest messages, so a client that falls behind on consuming their queue,
-  ;; say, from a spotty network connection and someone editing very quickly,
-  ;; ends up receiving stale field values.
   (let [{application-id :application/id
          [{form-id :form/id}] :application/forms} (rems.db.applications/get-application @application-id-a)]
     (with-redefs [rems.config/env (assoc rems.config/env
@@ -321,52 +319,93 @@
         (is (match? {:frank-client-id []}
                     (peek-queues))))
 
-      (testing "alice saves five drafts while frank isn't polling"
-        (doseq [value ["draft 1"
+      (testing "for context, this is how an ArrayBlockingQueue works"
+        (let [q (java.util.concurrent.ArrayBlockingQueue. (:multi-user-editing-queue-capacity rems.config/env))]
+          (doseq [[msg gets-published?]
+                  [["draft 1" true]
+                   ["draft 2" true]
+                   ["draft 3" true]
+                   ["draft 4" false]
+                   ["draft 5" false]]]
+            (is (= gets-published? (not (zero? (.remainingCapacity q)))))
+            (is (= gets-published? (.offer q msg))
+                "`.offer` simply returns a boolean representing whether the element could be inserted"))
+          (is (match? ["draft 1"
                        "draft 2"
-                       "draft 3 - this is the last update that gets through"
-                       "draft 4 - this will get dropped"
-                       "draft 5 - this also will get dropped"]]
-          (is (match? {:events [{:event/type :application.event/draft-saved}]}
-                      (test-helpers/command! {:actor "alice"
-                                              :type :application.command/save-draft
-                                              :application-id application-id
-                                              :field-values [{:form form-id :field "fld2" :value value}]}))))
-        (is (= "draft 5 - this also will get dropped"
-               (->> (rems.db.applications/get-application application-id)
-                    :application/forms
-                    (filter (comp #{form-id} :form/id))
-                    (mapcat :form/fields)
-                    (filter (comp #{"fld2"} :field/id))
-                    (some :field/value)))
-            "the application has the latest value"))
+                       "draft 3"
+                       (m/mismatch "draft 4")
+                       (m/mismatch "draft 5")]
+                      (seq q))
+              "the last two messages were dropped")))
 
-      (testing "the queue is full and holds only the oldest messages"
-        (is (= 0 (.remainingCapacity ^ArrayBlockingQueue (get-in @rems.subscriptions/subscribers-a [:clients :frank-client-id :queue]))))
-        (is (match? {:frank-client-id [{:application-update {:command {:type :application.command/save-draft
-                                                                       :field-values [{:form form-id :field "fld2" :value "draft 1"}]}}}
-                                       {:application-update {:command {:type :application.command/save-draft
-                                                                       :field-values [{:form form-id :field "fld2" :value "draft 2"}]}}}
-                                       {:application-update {:command {:type :application.command/save-draft
-                                                                       :field-values [{:form form-id :field "fld2" :value "draft 3 - this is the last update that gets through"}]}}}
-                                       (m/mismatch
-                                        {:application-update {:command {:type :application.command/save-draft
-                                                                        :field-values [{:form form-id :field "fld2" :value "draft 4 - this will get dropped"}]}}})
-                                       (m/mismatch
-                                        {:application-update {:command {:type :application.command/save-draft
-                                                                        :field-values [{:form form-id :field "fld2" :value "draft 5 - this also will get dropped"}]}}})]}
-                    (peek-queues))
-            "draft 4 and draft 5 were dropped"))
+      (let [frank-remaining-capacity (fn [] (.remainingCapacity ^ArrayBlockingQueue (get-in @rems.subscriptions/subscribers-a [:clients :frank-client-id :queue])))
+            alice-fill-form-fld2! (fn [value] (test-helpers/fill-form-field-values! {:application-id application-id
+                                                                                     :actor "alice"
+                                                                                     :field-values [{:form form-id
+                                                                                                     :field "fld2"
+                                                                                                     :value value}]}))]
+        (testing "when alice saves five drafts and frank isn't polling"
+          (testing "with one draft in the queue"
+            (alice-fill-form-fld2! "draft 1")
+            (is (= 2 (frank-remaining-capacity)))
+            (is (match? {:frank-client-id [{:application-update {:command {:type :application.command/save-draft
+                                                                           :field-values (m/via second {:form form-id :field "fld2" :value "draft 1"})}}}]}
+                        (peek-queues))))
 
-      (testing "frank drains the queue and ends up with a stale value"
-        (doseq [value ["draft 1"
-                       "draft 2"
-                       "draft 3 - this is the last update that gets through"]]
-          (is (match? {:status :updated
-                       :application-update {:application-id application-id
-                                            :field-values [{:field "fld2" :form form-id :value value}]}}
-                      (long-poll :frank-client-id "frank" application-id))))
-        (is (match? {:status :all-quiet
-                     :application-update m/absent}
-                    (long-poll :frank-client-id "frank" application-id))
-            "on fourth poll, all is quiet, so frank never learns about the dropped updates")))))
+          (testing "with two drafts"
+            (alice-fill-form-fld2! "draft 2")
+            (is (= 1 (frank-remaining-capacity)) "queue capacity is decreasing")
+            (is (match? {:frank-client-id [{:application-update {:command {:field-values (m/via second {:form form-id :field "fld2" :value "draft 1"})}}}
+                                           {:application-update {:command {:field-values (m/via second {:form form-id :field "fld2" :value "draft 2"})}}}]}
+                        (peek-queues))))
+
+          (testing "with a third draft that still fits in the queue"
+            (alice-fill-form-fld2! "draft 3")
+            (is (= 0 (frank-remaining-capacity)) "queue is now full")
+            (is (match? {:frank-client-id [{:application-update {:command {:field-values (m/via second {:form form-id :field "fld2" :value "draft 1"})}}}
+                                           {:application-update {:command {:field-values (m/via second {:form form-id :field "fld2" :value "draft 2"})}}}
+                                           {:application-update {:command {:field-values (m/via second {:form form-id :field "fld2" :value "draft 3"})}}}]}
+                        (peek-queues))))
+
+          (testing "with fourth draft that exceeds capacity"
+            (log-test/with-log
+              (alice-fill-form-fld2! "draft 4")
+              (is (log-test/logged? "rems.subscriptions" :info #"Queue capacity exceeded.")
+                  (log-test/the-log)))
+            (is (= 2 (frank-remaining-capacity)) "queue was emptied and now there's one message")
+            (is (match? {:frank-client-id [{:application-update {:full-reload true}}]}
+                        (peek-queues))
+                "tell frank to reload"))
+
+          (testing "with a reload message already in the queue"
+            (alice-fill-form-fld2! "draft 5")
+            (is (= 2 (frank-remaining-capacity)) "capacity remains 2 - there's still just one message enqueued")
+            (is (match? {:frank-client-id [{:application-update {:full-reload true}}
+                                           (m/mismatch {:application-update {:command {:type :application.command/save-draft}}})]}
+                        (peek-queues))
+                "frank is still told to reload, and no other message gets published until frank reads this")))
+
+        (testing "when frank eventually polls"
+          (is (match? {:application-update {:full-reload true}}
+                      (long-poll :frank-client-id "frank" application-id))
+              "he learns that he needs to reload the application")
+          (is (match? {:status :all-quiet} ; not "draft 5"
+                      (long-poll :frank-client-id "frank" application-id))
+              "there are no more updates for frank")
+          (is (= "draft 5"
+                 (->> (rems.db.applications/get-application application-id)
+                      :application/forms
+                      (filter (comp #{form-id} :form/id))
+                      (mapcat :form/fields)
+                      (filter (comp #{"fld2"} :field/id))
+                      (some :field/value)))
+              "the application has the latest value")) ; for context
+
+        (testing "when frank has consumed the reload message from the queue"
+          (alice-fill-form-fld2! "draft 6")
+          (alice-fill-form-fld2! "draft 7")
+          (is (= 1 (frank-remaining-capacity)) "updates get enqueued again")
+          (are [msg] (match? msg (long-poll :frank-client-id "frank" application-id))
+            {:application-update {:field-values (m/via second {:form form-id :field "fld2" :value "draft 6"})}}
+            {:application-update {:field-values (m/via second {:form form-id :field "fld2" :value "draft 7"})}}
+            {:status :all-quiet}))))))
