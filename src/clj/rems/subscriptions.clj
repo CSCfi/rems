@@ -30,7 +30,6 @@
 
 (defn client-id-belongs-to-user? [client-id userid]
   (when-let [client-state (get-client-state client-id)]
-    (tap> client-state)
     (= userid (getx-in client-state [:user :userid]))))
 
 (defn notify-update
@@ -45,8 +44,16 @@
               :when (not (and (= client-id context/*client-id*)
                               (= userid (:userid context/*user*))))
               :when q]
-        ;; we only offer a value so that we don't block
-        (.offer q message)))))
+        (locking q
+          (when-not (some (comp :full-reload :application-update) q)
+            ;; we only `offer` a value so that we don't block
+            (when-not (.offer q message)
+              ;; `.offer` returns false if the queue has become full.
+              ;; Clear the queue and tell the client to issue a full reload to get
+              ;; the current application state.
+              (log/info "Queue capacity exceeded." {:userid userid :client-id client-id :queue-size (.size q)})
+              (.clear q)
+              (.offer q {:application-update {:full-reload true}}))))))))
 
 (defn get-application-subscribed-clients
   "Calculate visible `subscribers` for given `application-id`."
@@ -103,20 +110,23 @@
              (when-some [message (.poll queue (:multi-user-editing-poll-timeout-s env) TimeUnit/SECONDS)]
                ;; subscribed application has been updated
                (when (:application-update message)
-                 (let [{:keys [application command]} (:application-update message)]
+                 (let [{:keys [application command full-reload]} (:application-update message)]
                    {:status :updated
                     :application-update (merge
                                           ;; always provide id and update clients
                                          {:application-id application-id
                                           :clients (get-application-subscribed-clients application-id)}
                                          ;; if command happened
-                                         (when (and application command)
+                                         (cond
+                                           (and application command)
                                            (if (= :application.command/save-draft (:type command))
                                              (let [personalized-application (applications/personalize-application-for-user user-id application)]
                                                (merge {:field-values (mapv #(select-keys % [:form :field :value]) (:field-values command))}
                                                       (when-let [attachments (:application/attachments personalized-application)]
                                                         {:application/attachments attachments})))
-                                             {:full-reload false})))})))
+                                             {:full-reload false})
+                                           full-reload
+                                           {:full-reload true}))})))
              ;; initial request to an application returns base info
              (when application-id
                {:status :updated
