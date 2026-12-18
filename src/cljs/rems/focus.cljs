@@ -11,7 +11,8 @@
     (doto el
       (.setAttribute "tabindex" "-1")
       (.focus (clj->js (or opts {})))
-      restore-tabindex)))
+;      restore-tabindex
+          )))
 
 (defn focus-without-scroll [el-or-selector]
   (focus el-or-selector (js-obj "preventScroll" true)))
