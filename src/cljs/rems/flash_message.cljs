@@ -26,6 +26,12 @@
             (fn [db [_ location]]
               (get-in db [::message location])))
 
+(rf/reg-fx ::focus-after-render
+           (fn [location]
+             (r/after-render
+              #(when-let [element (.getElementById js/document (location-to-id location))]
+                (focus/focus-and-ensure-visible element)))))
+
 (rf/reg-event-fx ::reset
                  (fn [{:keys [db]} [_ location]]
                    {:db (if (some? location)
@@ -34,15 +40,13 @@
 
 (rf/reg-event-fx ::show-flash-message
                  (fn [{:keys [db]} [_ message {:keys [focus? timeout] :or {focus? true}}]]
-                   (when focus?
-                     (on-element-appear {:selector (str "#" (location-to-id (:location message)))
-                                         :on-resolve focus/focus-and-ensure-visible}))
                    (when (some? timeout)
                      (js/setTimeout #(rf/dispatch [::reset (:location message)]) timeout))
                    ;; TODO: flash the message with CSS
-                   {:db (assoc-in db
-                                  [::message (:location message)]
-                                  (assoc message :expires (+ 500 (current-time-millis))))}))
+                   (cond-> {:db (assoc-in db
+                                          [::message (:location message)]
+                                          (assoc message :expires (+ 500 (current-time-millis))))}
+                     focus? (assoc ::focus-after-render (:location message)))))
 
 (defn clear-message! [location]
   (rf/dispatch [::reset location]))
