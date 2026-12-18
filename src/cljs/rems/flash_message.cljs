@@ -104,6 +104,7 @@
   (r/with-let [message (rf/subscribe [::message location])]
     (when @message
       [:div.flash-message.alert {:id (str "flash-message-" (name location))
+                                 :tabindex (when (= :top-validation location) "-1")
                                  :class (str "alert-" (name (:status @message)))}
        (:content @message)])
     (finally
