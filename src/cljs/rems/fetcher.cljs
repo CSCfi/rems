@@ -110,6 +110,7 @@
          (on-success result)
          (-> db
              (assoc-in [id :data] result)
+             (assoc-in [id :result-query] query)
              (assoc-in [id :error] (:error result))
              (assoc-in [id :initialized?] true)
              (assoc-in [id :fetching?] false)))))

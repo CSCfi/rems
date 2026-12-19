@@ -244,15 +244,14 @@
 (defn fix-workflow [old-userid new-userid simulate?]
   (doall
    (for [old (rems.db.workflow/get-workflows)
-         :let [old {:id (:id old)
-                    :organization (:organization old)
-                    :title (:title old)
-                    :handlers (mapv :userid (get-in old [:workflow :handlers]))}
-               new (update old :handlers (partial mapv #(if (= old-userid %)
-                                                          new-userid ; NB: format is different
-                                                          %)))]
-         :when (not= new old)
-         :let [params [new]]]
+         :let [workflow (:workflow old)
+               changes (into {}
+                             (for [role [:handlers :reviewers :deciders]
+                                   :let [ids (mapv :userid (get workflow role))]
+                                   :when (some #{old-userid} ids)]
+                               [role (replace {old-userid new-userid} ids)]))]
+         :when (seq changes)
+         :let [params [(assoc changes :id (:id old) :voting (:voting workflow))]]]
      (do
        (apply prn #'fix-workflow old params)
        (when-not simulate?

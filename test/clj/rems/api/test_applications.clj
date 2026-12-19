@@ -149,6 +149,46 @@
 
 ;;; tests
 
+(deftest test-workflow-request-recipient-restrictions
+  (let [workflow-id (test-helpers/create-workflow! {:handlers ["handler"]})
+        catalogue-id (test-helpers/create-catalogue-item! {:workflow-id workflow-id})
+        app-id (test-helpers/create-application! {:catalogue-item-ids [catalogue-id] :actor "alice"})
+        recipients (fn [role actor]
+                     (-> (request :get (str "/api/applications/" role) {:application-id app-id})
+                         (authenticate +test-api-key+ actor)
+                         handler))]
+    (test-helpers/submit-application {:application-id app-id :actor "alice"})
+    (doseq [[command role invitee] [[:application.command/invite-reviewer :reviewer {:name "Elsa" :email "elsa@example.com"}]
+                                    [:application.command/invite-decider :decider {:name "Malice" :email "malice@example.com"}]]]
+      (is (:success (send-command "handler" {:type command :application-id app-id
+                                             role invitee}))))
+    (let [invitations (:application/invitation-tokens (rems.db.applications/get-application-internal app-id))]
+      (is (= 2 (count invitations)))
+      (is (:success (send-command "handler" {:type :application.command/request-review
+                                             :application-id app-id :reviewers ["frank"]})))
+      (is (:success (api->edit-workflow-ok "owner" {:id workflow-id :reviewers ["carl"] :deciders ["diana"]})))
+      (is (= ["carl"] (mapv :userid (read-ok-body (recipients "reviewers" "handler")))))
+      (is (= ["diana"] (mapv :userid (read-ok-body (recipients "deciders" "handler")))))
+      (is (response-is-forbidden? (recipients "reviewers" "alice")))
+      (doseq [[command role] [[:application.command/invite-reviewer :reviewer]
+                              [:application.command/invite-decider :decider]]]
+        (is (= {:success false :errors [{:type "forbidden"}]}
+               (send-command "handler" {:type command :application-id app-id
+                                        role {:name "Other" :email "other@example.com"}}))))
+      (doseq [[command role listed] [[:application.command/request-review :reviewers "carl"]
+                                     [:application.command/request-decision :deciders "diana"]]
+              userid [listed "elsa"]]
+        (is (= {:success false :errors [{:type "forbidden"}]}
+               (send-command "elsa" {:type command :application-id app-id role [userid]}))))
+      (doseq [[token invitation] invitations]
+        (let [actor (if (:application/reviewer invitation) "elsa" "malice")
+              result (-> (request :post (str "/api/applications/accept-invitation?invitation-token=" token))
+                         (authenticate +test-api-key+ actor)
+                         handler
+                         read-ok-body)]
+          (is (= {:success true :application-id app-id} result))))
+      (is (:success (send-command "frank" {:type :application.command/review :application-id app-id}))))))
+
 (deftest test-application-api-session
   (let [username "alice"
         cookie (login-with-cookies username)

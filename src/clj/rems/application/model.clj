@@ -788,6 +788,10 @@
                            (permissions/compile-rules
                             (concat (for [command (:disable-commands (get-config))]
                                       {:permission command})
+                                    (when (seq (get-in workflow [:workflow :reviewers]))
+                                      [{:permission :application.command/invite-reviewer}])
+                                    (when (seq (get-in workflow [:workflow :deciders]))
+                                      [{:permission :application.command/invite-decider}])
                                     (for [command (get-in workflow [:workflow :disable-commands])
                                           :when (is-disabled-for-application application command)
                                           role (get-permission-roles command)]

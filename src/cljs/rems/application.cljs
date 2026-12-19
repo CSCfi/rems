@@ -20,13 +20,13 @@
             [rems.actions.components :refer [perform-action-button]]
             [rems.actions.decide :refer [decide-action-button decide-form]]
             [rems.actions.delete :refer [delete-action-button delete-form]]
-            [rems.actions.invite-decider-reviewer :refer [invite-decider-action-link invite-reviewer-action-link invite-decider-form invite-reviewer-form]]
+            [rems.actions.invite-decider-reviewer :refer [invite-decider-action-button invite-reviewer-action-button invite-decider-action-link invite-reviewer-action-link invite-decider-form invite-reviewer-form]]
             [rems.actions.invite-member :refer [invite-member-action-button invite-member-form]]
             [rems.actions.redact-attachments :refer [redact-attachments-action-button redact-attachments-form]]
             [rems.actions.remark :refer [remark-action-button remark-form]]
             [rems.actions.remove-member :refer [remove-member-action-button remove-member-form]]
-            [rems.actions.request-decision :refer [request-decision-action-link request-decision-form]]
-            [rems.actions.request-review :refer [request-review-action-link request-review-form]]
+            [rems.actions.request-decision :refer [request-decision-action-button request-decision-action-link request-decision-form]]
+            [rems.actions.request-review :refer [request-review-action-button request-review-action-link request-review-form]]
             [rems.actions.return-action :refer [return-action-button return-form]]
             [rems.actions.review :refer [review-action-button review-form]]
             [rems.actions.revoke :refer [revoke-action-button revoke-form]]
@@ -1017,39 +1017,45 @@
                   :collapse-hidden [applicants-short application]
                   :collapse [applicants-details application]))]))
 
-(defn- request-review-dropdown []
+(defn- request-review-dropdown [application-id]
   [:div.btn-group
    [:button#request-review-dropdown.btn.btn-secondary.dropdown-toggle
     {:data-toggle :dropdown}
     (text :t.actions/request-review-dropdown)]
    [:div.dropdown-menu
-    [request-review-action-link]
+    [request-review-action-link application-id]
     [invite-reviewer-action-link]]])
 
-(defn- request-decision-dropdown []
+(defn- request-decision-dropdown [application-id]
   [:div.btn-group
    [:button#request-decision-dropdown.btn.btn-secondary.dropdown-toggle
     {:data-toggle :dropdown}
     (text :t.actions/request-decision-dropdown)]
    [:div.dropdown-menu
-    [request-decision-action-link]
+    [request-decision-action-link application-id]
     [invite-decider-action-link]]])
 
 (defn- action-buttons [application]
-  (let [commands-and-actions (concat
+  (let [application-id (:application/id application)
+        permissions (:application/permissions application)
+        commands-and-actions (concat
                               (when-not (:enable-autosave @rems.globals/config)
                                 ;; no explicit command for :application.command/save-draft when autosave
                                 [:application.command/save-draft [save-button]])
 
                               [:application.command/submit [submit-button]
                                :application.command/return [return-action-button]
-                               ;; this assumes that request-review and invite-reviewer are both possible or neither is
-                               :application.command/request-review [request-review-dropdown]
-                               :application.command/invite-reviewer [request-review-dropdown]
+                               :application.command/request-review (if (contains? permissions :application.command/invite-reviewer)
+                                                                     [request-review-dropdown application-id]
+                                                                     [request-review-action-button application-id])
+                               :application.command/invite-reviewer (when-not (contains? permissions :application.command/request-review)
+                                                                      [invite-reviewer-action-button])
                                :application.command/review [review-action-button]
-                               ;; ditto for decision
-                               :application.command/request-decision [request-decision-dropdown]
-                               :application.command/invite-decider [request-decision-dropdown]
+                               :application.command/request-decision (if (contains? permissions :application.command/invite-decider)
+                                                                       [request-decision-dropdown application-id]
+                                                                       [request-decision-action-button application-id])
+                               :application.command/invite-decider (when-not (contains? permissions :application.command/request-decision)
+                                                                     [invite-decider-action-button])
                                :application.command/decide [decide-action-button]
                                :application.command/remark [remark-action-button]
                                :application.command/approve [approve-reject-action-button]
@@ -1066,7 +1072,7 @@
                                :application.command/change-processing-state [change-processing-state-action-button]])]
 
     (-> (for [[command action] (partition 2 commands-and-actions)
-              :when (contains? (:application/permissions application) command)]
+              :when (contains? permissions command)]
           action)
 
         (concat [(when (:show-pdf-action @rems.globals/config) [pdf-button (:application/id application)])

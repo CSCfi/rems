@@ -36,7 +36,7 @@ If the resource owner has removed the resource applicant is applying for access 
 
 Depending on your organisation’s practices, it might be necessary to request a decision on an application or request someone to review an application.
 
-To request for a decision or a review, locate the user in the drop-down list or use the search function. You can add one or more users.
+To request a decision or a review, locate the user in the drop-down list or use the search function. You can choose one or more users. If the workflow has a list for that request type, you can choose only users on that list. Otherwise, you can request any REMS user or invite someone by email where the workflow allows email invitations.
 
 ![Request](img/request.png) ![Review](img/review.png)
 

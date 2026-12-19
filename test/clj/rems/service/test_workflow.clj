@@ -1,9 +1,13 @@
 (ns ^:integration rems.service.test-workflow
-  (:require [clojure.test :refer :all]
+  (:require [clj-time.core :as time]
+            [clojure.test :refer :all]
+            [rems.api.applications :as applications-api]
             [rems.db.applications]
             [rems.db.test-data-helpers :as test-helpers]
             [rems.db.testing :refer [rollback-db-fixture test-db-fixture]]
             [rems.db.workflow]
+            [rems.service.command :as command]
+            [rems.service.fix-userid :as fix-userid]
             [rems.service.workflow]
             [rems.testing-util :refer [with-user]]))
 
@@ -171,6 +175,49 @@
   (with-user "owner"
     (testing "not found"
       (is (nil? (rems.service.workflow/get-workflow 123))))))
+
+(deftest test-workflow-list-edits-apply-to-new-requests
+  (create-users)
+  (let [wf-id (test-helpers/create-workflow! {:handlers ["user3"]
+                                              :reviewers ["user1" "user2"]
+                                              :deciders ["user1" "user2"]})
+        cat-id (test-helpers/create-catalogue-item! {:actor "owner" :workflow-id wf-id})
+        app-id (test-helpers/create-application! {:catalogue-item-ids [cat-id] :actor "alice"})
+        request-types [[:application.command/request-review :reviewers]
+                       [:application.command/request-decision :deciders]]]
+    (test-helpers/submit-application {:application-id app-id :actor "alice"})
+    (doseq [[type recipients] request-types]
+      (test-helpers/command! {:type type :application-id app-id :actor "user3" recipients ["user1"]}))
+
+    (with-user "owner"
+      (is (:success (rems.service.workflow/edit-workflow! {:id wf-id :reviewers ["user2"] :deciders ["user2"]}))))
+    (with-user "user3"
+      (is (= ["user2"] (mapv :userid (applications-api/get-reviewers app-id))))
+      (is (= ["user2"] (mapv :userid (applications-api/get-deciders app-id)))))
+    (doseq [[type recipients] request-types]
+      (is (= :t.actions.errors/not-in-workflow-roster
+             (-> (command/command! {:time (time/now) :type type :application-id app-id
+                                    :actor "user3" recipients ["user1"]})
+                 :errors first :type))))
+    (test-helpers/command! {:type :application.command/review :application-id app-id :actor "user1"})
+    (test-helpers/command! {:type :application.command/decide :application-id app-id
+                            :actor "user1" :decision :approved})
+
+    (with-user "owner"
+      (is (:success (rems.service.workflow/edit-workflow! {:id wf-id :reviewers [] :deciders []}))))
+    (with-user "user3"
+      (is (some #{"owner"} (map :userid (applications-api/get-reviewers app-id))))
+      (is (some #{"owner"} (map :userid (applications-api/get-deciders app-id)))))
+    (doseq [[type recipients] request-types]
+      (test-helpers/command! {:type type :application-id app-id :actor "user3" recipients ["owner"]}))))
+
+(deftest test-fix-userid-updates-workflow-lists
+  (create-users)
+  (let [wf-id (test-helpers/create-workflow! {:handlers ["user3"] :reviewers ["user1"] :deciders ["user1" "user2"]})]
+    (fix-userid/fix-workflow "user1" "renamed" false)
+    (let [workflow (:workflow (rems.db.workflow/get-workflow wf-id))]
+      (is (= ["renamed"] (mapv :userid (:reviewers workflow))))
+      (is (= ["renamed" "user2"] (mapv :userid (:deciders workflow)))))))
 
 (deftest test-get-handlers
   (create-users)

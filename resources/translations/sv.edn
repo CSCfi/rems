@@ -28,6 +28,7 @@
             :delete-intro [:div.intro [:p "Radera detta utkast permanent?"]]
             :download-pdf "Ladda ner PDF"
             :errors {:duplicate-id "Id:et är redan upptaget."
+                     :not-in-workflow-roster "Den valda användaren finns inte i arbetsflödets lista. Uppdatera ansökan och försök igen."
                      :invalid-token [:div [:p "Det gick inte att ansluta till ansökningen."] [:p "Vänligen kontrollera koden för inbjudan." [:code "%1"]]]
                      :licenses-not-accepted "Du har inte godkänt användarvillkoren."
                      :organization-does-not-exist "Organisationen \"%1\" hittades inte."
@@ -399,6 +400,10 @@
                     :resid "Resurs-id"
                     :resid-placeholder "urn:test:fi:some-uuid"}
   :create-workflow {:anonymize-handling-explanation "Du kan dölja handläggarens personligt identifierbar information (t.ex. namn och e-postaddress) för sökande."
+                    :reviewers "Granskare"
+                    :deciders "Beslutsfattare"
+                    :roster-explanation "Lämna listan tom så att handläggare kan skicka förfrågningar till vem som helst."
+                    :unrestricted-roster "Vem som helst kan tillfrågas"
                     :create-new-processing-state "Ny delstat" ; TODO: check
                     :create-new-rule "Ny regel"
                     :decider-workflow "Arbetsflöde för beslutsfattande"

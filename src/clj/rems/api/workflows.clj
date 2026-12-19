@@ -16,6 +16,8 @@
    (s/optional-key :forms) [{:form/id s/Int}]
    :type (apply s/enum application-util/workflow-types) ; TODO: exclude master workflow?
    (s/optional-key :handlers) [schema-base/UserId]
+   (s/optional-key :reviewers) [schema-base/UserId]
+   (s/optional-key :deciders) [schema-base/UserId]
    (s/optional-key :licenses) [schema-base/LicenseId]
    (s/optional-key :disable-commands) [schema-base/DisableCommandRule]
    (s/optional-key :voting) (s/maybe schema-base/WorkflowVoting)
@@ -28,6 +30,8 @@
    ;; type can't change
    (s/optional-key :title) s/Str
    (s/optional-key :handlers) [schema-base/UserId]
+   (s/optional-key :reviewers) [schema-base/UserId]
+   (s/optional-key :deciders) [schema-base/UserId]
    (s/optional-key :disable-commands) [schema-base/DisableCommandRule]
    (s/optional-key :voting) (s/maybe schema-base/WorkflowVoting)
    (s/optional-key :anonymize-handling) (s/maybe s/Bool)
@@ -66,7 +70,8 @@
       (ok (rems.service.workflow/create-workflow! command)))
 
     (PUT "/edit" request
-      :summary "Edit workflow title and handlers"
+      :summary "Edit a workflow"
+      :description "Omit reviewers or deciders to keep that list unchanged. Send an empty list to clear it and allow new requests to anyone. List edits apply to future requests."
       :roles +admin-write-roles+
       :body [command EditWorkflowCommand]
       :return schema/SuccessResponse

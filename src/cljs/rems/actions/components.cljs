@@ -168,18 +168,30 @@
 (rf/reg-sub ::users (fn [db [_ field-key]] (get-in db [::users field-key])))
 (rf/reg-event-db ::set-users (fn [db [_ field-key value]] (assoc-in db [::users field-key] value)))
 
-(defn user-selection [{:keys [subscription field-key]}]
-  (let [id (str field-key "-users")]
+(defn recipients-ready? [subscription application-id]
+  (and (= {:application-id application-id}
+          @(rf/subscribe [subscription :query])
+          @(rf/subscribe [subscription :result-query]))
+       (not @(rf/subscribe [subscription :fetching?]))
+       (not @(rf/subscribe [subscription :error]))))
+
+(defn user-selection [{:keys [subscription field-key application-id ready?]}]
+  (let [id (str field-key "-users")
+        query {:application-id application-id}
+        error (when (= query @(rf/subscribe [subscription :result-query]))
+                @(rf/subscribe [subscription :error]))]
     [:div.form-group
      [:label {:for id} (text :t.actions/request-selections)]
      [dropdown/dropdown
       {:id id
-       :items @(rf/subscribe subscription)
+       :items (when ready? @(rf/subscribe [subscription]))
+       :disabled? (not ready?)
        :item-key :userid
        :item-label :display
        :item-selected? (set @(rf/subscribe [::users field-key]))
        :multi? true
-       :on-change #(rf/dispatch [::set-users field-key %])}]]))
+       :on-change #(rf/dispatch [::set-users field-key %])}]
+     (when error [:div.alert.alert-danger {:role "alert"} error])]))
 
 (defn action-form-view
   "Renders an action form that is collapsible.
