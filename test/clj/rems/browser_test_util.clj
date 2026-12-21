@@ -112,8 +112,13 @@
      (et/go (or url (get-server-url)))
      (et/js-execute "if (window.hasOwnProperty('day8')) { day8?.re_frame_10x?.show_panel_BANG_(false) }"))))
 
+;; https://github.com/GoogleChrome/chrome-launcher/blob/main/docs/chrome-flags-for-tools.md#task-throttling
 (def ^:private driver-defaults
   {:args ["--lang=en-US"
+          "--disable-backgrounding-occluded-windows"
+          "--disable-renderer-backgrounding"
+          "--disable-background-timer-throttling"
+          "--disable-dev-shm-usage"
           "--disable-search-engine-choice-screen"] ; https://stackoverflow.com/a/78800001
    :prefs {:intl.accept_languages "en-US"
            :download.directory_upgrade true
