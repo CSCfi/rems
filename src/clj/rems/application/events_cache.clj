@@ -1,7 +1,6 @@
 (ns rems.application.events-cache
-  (:require [conman.core :as conman]
-            [rems.db.events]
-            [rems.db.core :refer [*db*]]
+  (:require [rems.db.events]
+            [rems.db.core :as db]
             [rems.util :refer [atom?]]))
 
 (def ^:private empty-cache
@@ -13,8 +12,7 @@
   (atom empty-cache))
 
 (defn- update-with-new-events [cached update-fn]
-  (conman/with-transaction [*db* {:isolation :serializable
-                                  :read-only? true}]
+  (db/with-transaction [db/*db* {:read-only true}]
     (let [new-events (rems.db.events/get-all-events-since (:last-processed-event-id cached))]
       (if (empty? new-events)
         cached
