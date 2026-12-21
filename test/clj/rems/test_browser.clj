@@ -4820,7 +4820,78 @@
       (release-focus "frank")
       (btu/wait-invisible {:id (keyword (str (get-form-field-id "Text field") "-other-editor-info"))})
       (btu/wait-enabled (keyword (get-form-field-id "Text field")))
-      (is (nil? (btu/get-element-attr (keyword (get-form-field-id "Text field")) :readonly))))))
+      (is (nil? (btu/get-element-attr (keyword (get-form-field-id "Text field")) :readonly)))))
+
+  (testing "when alice's queue overflows"
+    (let [text-field-id (keyword (get-form-field-id "Text field"))
+          long-poll-for-real rems.subscriptions/long-poll
+          alice-polls-paused (promise)
+          alice-poll-results (atom [])]
+      (with-redefs [rems.subscriptions/long-poll (fn [client-id user-id application-id]
+                                                   ;; If it's alice, hold her up until frank has filled her queue
+                                                   (when (= "alice" user-id)
+                                                     (deref alice-polls-paused 60000 nil))
+                                                   (let [result (long-poll-for-real client-id user-id application-id)]
+                                                     ;; record what's sent back to alice's browser
+                                                     (when (= "alice" user-id)
+                                                       (swap! alice-poll-results conj result))
+                                                     result))
+                    rems.config/env (assoc rems.config/env :multi-user-editing-queue-capacity 10)]
+        ;; Let alice's browser-initiated poll finish, so that her next poll gets delayed
+        (Thread/sleep (* 1000 (inc (:multi-user-editing-poll-timeout-s rems.config/env))))
+
+        (testing "alice has an unsaved edit"
+          (clear-form-field "Application title field")
+          (-> (fill-form-field "Application title field" "Alice's unsaved title") (btu/context-assoc-element-text! :title-field-id))
+          (is (= (btu/context-getx :title-field-id)
+                 (btu/get-element-value (keyword (get-form-field-id "Application title field"))))))
+
+        (testing "frank saves more drafts than alice's queue can hold"
+          (with-redefs [rems.config/env (assoc rems.config/env :member-created-permissions [:application.command/accept-licenses
+                                                                                            :application.command/copy-as-new
+                                                                                            :application.command/save-draft])]
+            (dotimes [i 12] ; go two updates past queue capacity
+              (test-helpers/fill-form-field-values! {:actor "frank"
+                                                     :application-id (btu/context-getx :application-id)
+                                                     :field-values [{:form (btu/context-getx :form-id)
+                                                                     :field "fld2"
+                                                                     :value "frank was here"}
+                                                                    {:form (btu/context-getx :form-id)
+                                                                     :field "fld3"
+                                                                     :value (str "frank " (inc i))}]})))
+          (is (match? [{:field "fld2" :value "frank was here"}
+                       {:field "fld3" :value "frank 12"}]
+                      (last-app-event-field-value "fld2" "fld3"))
+              "last draft frank saved")
+          (is (match? {(btu/context-getx :alice-client-id) [{:application-update {:full-reload true}}]}
+                      (test-helpers/snapshot-subscription-queues))
+              "alice's queue overflowed, and holds only the reload request")
+          (deliver alice-polls-paused true) ; let alice's requests through again
+          (btu/wait-predicate #(seq @alice-poll-results)) ; wait until alice gets the held-up response back from the server
+          (is (match? {:status :updated
+                       :application-update {:full-reload true}}
+                      (first @alice-poll-results))
+              "alice's browser is told to reload the application"))
+
+        (testing "when alice's form gets reloaded"
+          (btu/wait-predicate #(= "frank 12" (btu/get-element-value text-field-id))
+                              (fn [] {:text-field (btu/get-element-value text-field-id)
+                                      :alice-poll-results @alice-poll-results}))
+          (is (= "frank 12" (btu/get-element-value text-field-id))
+              "alice sees frank's latest update")
+          (is (= (btu/context-getx :title-field-id) (btu/get-element-value (keyword (get-form-field-id "Application title field"))))
+              "alice's unsaved edit is kept")))
+
+      (testing "alice saves the merged form"
+        (let [saved-values #(mapv (juxt :field :value) (last-app-event-field-value "fld2" "fld3"))
+              expected [["fld2" (btu/context-getx :title-field-id)]
+                        ["fld3" "frank 12"]]]
+          (btu/scroll-and-click :save)
+          ;; todo, test the rest of the fields so this can wait on the success message like in other tests
+          (btu/wait-predicate #(= expected (saved-values))
+                              (fn [] {:saved-values (saved-values)}))
+          (is (= expected (saved-values))
+              "saved draft has alice's title and frank's latest update"))))))
 
 (comment
   (rems.subscriptions/get-application-subscribed-clients (btu/context-getx :application-id))

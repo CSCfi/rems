@@ -68,7 +68,7 @@
 
 (defn handle-application-update [application-update]
   (when-some [full-reload (:full-reload application-update)]
-    (rf/dispatch [::reload! full-reload]))
+    (rf/dispatch [::reload! (if full-reload :merge false)]))
   (when-some [field-values (seq (:field-values application-update))]
     (rf/dispatch [::update-edit-application field-values]))
   (when-some [clients (seq (:clients application-update))]
@@ -205,13 +205,33 @@
                                         first
                                         :value)))})))
 
+(defn- application-field-values
+  "Field values of `application` as `{:form :field :value}` maps.
+  Picks only fields according to `:field/visible`, unless
+  `visible-only?` is set truthy"
+  [application & [visible-only?]]
+  (for [form (:application/forms application)
+        field (:form/fields form)
+        :when (or (not visible-only?) (:field/visible field))]
+    {:form (:form/id form)
+     :field (:field/id field)
+     :value (:field/value field)}))
+
+(defn merge-edit-application
+  "Merges the field values of the fetched application into the edit state,
+  keeping the user's unsaved edits (`:dirty-fields`).
+
+  Only visible fields are merged."
+  [db]
+  (update-in db
+             [::edit-application :field-values]
+             update-unless-dirty
+             (get-in db [::edit-application :dirty-fields] #{})
+             (application-field-values (get-in db [::application :data]) true)))
+
 (defn- initialize-edit-application [db]
   (let [application (get-in db [::application :data])
-        field-values (for [form (:application/forms application)
-                           field (:form/fields form)]
-                       {:form (:form/id form)
-                        :field (:field/id field)
-                        :value (:field/value field)})
+        field-values (application-field-values application)
         field-values-by-form-field (->> field-values
                                         (build-index {:keys [:form :field] :value-fn :value}))
         duo-codes (->> (get-in application [:application/duo :duo/codes])
@@ -233,14 +253,21 @@
                                   :attachment-status {}
                                   :dirty-fields #{}})))
 
+(defn fetch-application-result
+  "`reload-mode` is `true` to reinitialize the edit state, `:merge` to merge
+  the fetched field values into it, and falsy to leave it alone."
+  [db application reload-mode]
+  (let [initial-fetch? (not (:initialized? (::application db)))]
+    (-> db
+        (update ::application fetcher/finished application)
+        (cond->
+         (or initial-fetch? (true? reload-mode)) (initialize-edit-application)
+         (and (not initial-fetch?) (= :merge reload-mode)) (merge-edit-application)))))
 
 (rf/reg-event-fx
  ::fetch-application-result
- (fn [{:keys [db]} [_ application full-reload?]]
-   (let [initial-fetch? (not (:initialized? (::application db)))]
-     {:db (-> db
-              (update ::application fetcher/finished application)
-              (cond-> (or initial-fetch? full-reload?) (initialize-edit-application)))})))
+ (fn [{:keys [db]} [_ application reload-mode]]
+   {:db (fetch-application-result db application reload-mode)}))
 
 (rf/reg-event-db
  ::set-validations
