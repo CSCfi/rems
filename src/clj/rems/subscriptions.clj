@@ -76,6 +76,18 @@
                                 (merge client)
                                 (->> (remove-vals nil?)))))))))
 
+(defn- poll
+  "Waits for the next message, or returns nil on timeout. An interrupt,
+  for example from Jetty while the server is stopping, counts as a timeout."
+  [^ArrayBlockingQueue queue]
+  (try
+    (.poll queue (:multi-user-editing-poll-timeout-s env) TimeUnit/SECONDS)
+    ;; NB: catch this particular exception just to not pollute the logs when the program ends, like when running tests
+    (catch InterruptedException _
+      (log/info "long-poll thread was interrupted")
+      (.interrupt (Thread/currentThread)) ; keep the thread's interrupted status
+      nil)))
+
 (defn long-poll [client-id user-id application-id]
   ;; fetch existing client data
   (let [existing-client-state (get-client-state client-id)
@@ -107,7 +119,7 @@
             :user-id user-id}
            ;; command data
            (if existing-client-state ; NB: this means the first request returns immediately, the next polls the queue until timeout
-             (when-some [message (.poll queue (:multi-user-editing-poll-timeout-s env) TimeUnit/SECONDS)]
+             (when-some [message (poll queue)]
                ;; subscribed application has been updated
                (when (:application-update message)
                  (let [{:keys [application command full-reload]} (:application-update message)]
