@@ -10,6 +10,7 @@
             [mount.core :refer [defstate]]
             [rems.application.schema :as application-schema]
             [rems.application.events :as events]
+            [rems.common.application-intro :as application-intro]
             [rems.json :as json])
   (:import [java.io FileNotFoundException]
            [org.joda.time Period]))
@@ -101,6 +102,8 @@
     (log/warn "Unrecognized values in :disable-commands :" (pr-str invalid-commands))
     (log/warn "Supported-values:" (pr-str application-schema/command-names)))
   (validate-malware-scanner (:malware-scanning config))
+  (doseq [problem (application-intro/config-problems (:application-intro config))]
+    (log/warn "Invalid :application-intro:" problem))
   (doseq [target (:event-notification-targets config)]
     (when-let [invalid-events (seq (remove (set events/event-types) (:event-types target)))]
       (log/warn "Unrecognized event types in event notification target"

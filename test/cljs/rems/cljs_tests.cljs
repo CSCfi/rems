@@ -6,6 +6,7 @@
             rems.administration.test-create-resource
             rems.administration.test-create-workflow
             rems.administration.test-items
+            rems.common.application-intro
             rems.common.application-util
             rems.common.form
             rems.common.util
@@ -22,6 +23,7 @@
            'rems.administration.test-create-resource
            'rems.administration.test-create-workflow
            'rems.administration.test-items
+           'rems.common.application-intro
            'rems.common.application-util
            'rems.common.form
            'rems.common.util
