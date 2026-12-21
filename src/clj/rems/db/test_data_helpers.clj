@@ -14,6 +14,7 @@
             [rems.service.organizations]
             [rems.service.resource]
             [rems.service.workflow]
+            [rems.subscriptions]
             [rems.config]
             [rems.db.applications]
             [rems.db.core :as db]
@@ -24,7 +25,8 @@
             [rems.db.user-mappings]
             [rems.testing-util :refer [with-user]]
             [rems.util :refer [to-bytes]])
-  (:import [java.util UUID]))
+  (:import [java.util UUID]
+           [java.util.concurrent ArrayBlockingQueue]))
 
 (defn select-config-langs [m]
   (select-keys m (:languages rems.config/env)))
@@ -408,3 +410,9 @@
                         :application/events
                         last
                         :invitation/token)}))
+
+(defn snapshot-subscription-queues []
+  (reduce-kv (fn [acc client-id {:keys [^ArrayBlockingQueue queue]}]
+               (assoc acc client-id (vec (some-> queue .toArray))))
+             {}
+             (:clients @rems.subscriptions/subscribers-a)))

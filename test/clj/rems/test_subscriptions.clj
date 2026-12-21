@@ -41,12 +41,6 @@
   reset-subscriptions-fixture
   create-application-fixture)
 
-(defn peek-queues []
-  (reduce-kv (fn [acc client-id {:keys [^ArrayBlockingQueue queue]}]
-               (assoc acc client-id (vec (some-> queue .toArray))))
-             {}
-             (:clients @rems.subscriptions/subscribers-a)))
-
 (deftest test-long-poll
   (let [{application-id :application/id
          [{form-id :form/id}] :application/forms} (rems.db.applications/get-application @application-id-a)]
@@ -85,12 +79,12 @@
                                                               :form-id form-id
                                                               :field-id "fld2"})))
           (testing "sends notifications"
-            (is (= {:alice-client-id []} (peek-queues))
+            (is (= {:alice-client-id []} (test-helpers/snapshot-subscription-queues))
                 "queue is initially empty")
             (is (nil? (rems.subscriptions/notify-update {:application-update {:application {:application/id application-id}}}))
                 "puts notifications in the queue as a side effect and returns nil")
             (is (match? {:alice-client-id [{:application-update {:application {:application/id application-id}}}]}
-                        (peek-queues))
+                        (test-helpers/snapshot-subscription-queues))
                 "queue contains the message")
             (is (match? {:status :updated
                          :user-id "alice"
@@ -102,7 +96,7 @@
                                                          :user {:userid "alice"}}]}}
                         (rems.subscriptions/long-poll :alice-client-id "alice" application-id))
                 "returns :updated status")
-            (is (= {:alice-client-id []} (peek-queues))
+            (is (= {:alice-client-id []} (test-helpers/snapshot-subscription-queues))
                 "queue becomes empty as long-poll removes the message")
             (is (match? {:status :all-quiet
                          :user-id "alice"
@@ -110,7 +104,7 @@
                          :application-update m/absent}
                         (rems.subscriptions/long-poll :alice-client-id "alice" application-id))
                 "returns :all-quiet once asked again")
-            (is (= {:alice-client-id []} (peek-queues))
+            (is (= {:alice-client-id []} (test-helpers/snapshot-subscription-queues))
                 "queue remains empty"))))
 
       (testing "with frank watching"
@@ -128,7 +122,7 @@
             "gets update about alice focused on fld2")
         (is (= {:alice-client-id []
                 :frank-client-id []}
-               (peek-queues))
+               (test-helpers/snapshot-subscription-queues))
             "gets recorded into client state")
         (is (match? {:status :all-quiet
                      :user-id "frank"
@@ -156,7 +150,7 @@
           (rems.subscriptions/notify-update {:application-update {:application {:application/id application-id}}})
           (is (match? {:alice-client-id [{:application-update {:application {:application/id application-id}}}]
                        :frank-client-id [{:application-update {:application {:application/id application-id}}}]}
-                      (peek-queues))
+                      (test-helpers/snapshot-subscription-queues))
               "queues contain messages")
           (are [result] (match? {:status :updated
                                  :user-id (m/any-of "frank" "alice")
@@ -171,7 +165,7 @@
             (long-poll :alice-client-id "alice" application-id))
           (is (= {:alice-client-id []
                   :frank-client-id []}
-                 (peek-queues))
+                 (test-helpers/snapshot-subscription-queues))
               "queues are consumed")))
 
       (testing "when alice saves draft"
@@ -204,7 +198,7 @@
                                                                             :event/actor "alice"
                                                                             :application/id application-id
                                                                             :application/field-values (m/via second {:field "fld2" :form form-id :value "this is alice."})}]}}}]}
-                      (peek-queues))
+                      (test-helpers/snapshot-subscription-queues))
               (str userid "has two updates in the queue"))
           (is (match? {:status :updated
                        :user-id userid
@@ -228,7 +222,7 @@
                                                                            :event/actor "alice"
                                                                            :application/id application-id
                                                                            :application/field-values (m/via second {:field "fld2" :form form-id :value "this is alice."})}]}}}]}
-                      (peek-queues))
+                      (test-helpers/snapshot-subscription-queues))
               (str userid "'s queue now contains this message"))
           (is (match? {:status :updated
                        :user-id userid
@@ -246,7 +240,7 @@
                       (long-poll client-id userid application-id))
               (str userid " then gets an update containing the field values alice changed"))
           (is (match? {client-id []}
-                      (peek-queues))
+                      (test-helpers/snapshot-subscription-queues))
               "queues are consumed")
           (is (match? {:status :all-quiet
                        :user-id userid
@@ -317,7 +311,7 @@
       (testing "frank subscribes, and the first poll creates a queue with capacity 3"
         (long-poll :frank-client-id "frank" application-id)
         (is (match? {:frank-client-id []}
-                    (peek-queues))))
+                    (test-helpers/snapshot-subscription-queues))))
 
       (testing "for context, this is how an ArrayBlockingQueue works"
         (let [q (java.util.concurrent.ArrayBlockingQueue. (:multi-user-editing-queue-capacity rems.config/env))]
@@ -350,14 +344,14 @@
             (is (= 2 (frank-remaining-capacity)))
             (is (match? {:frank-client-id [{:application-update {:command {:type :application.command/save-draft
                                                                            :field-values (m/via second {:form form-id :field "fld2" :value "draft 1"})}}}]}
-                        (peek-queues))))
+                        (test-helpers/snapshot-subscription-queues))))
 
           (testing "with two drafts"
             (alice-fill-form-fld2! "draft 2")
             (is (= 1 (frank-remaining-capacity)) "queue capacity is decreasing")
             (is (match? {:frank-client-id [{:application-update {:command {:field-values (m/via second {:form form-id :field "fld2" :value "draft 1"})}}}
                                            {:application-update {:command {:field-values (m/via second {:form form-id :field "fld2" :value "draft 2"})}}}]}
-                        (peek-queues))))
+                        (test-helpers/snapshot-subscription-queues))))
 
           (testing "with a third draft that still fits in the queue"
             (alice-fill-form-fld2! "draft 3")
@@ -365,7 +359,7 @@
             (is (match? {:frank-client-id [{:application-update {:command {:field-values (m/via second {:form form-id :field "fld2" :value "draft 1"})}}}
                                            {:application-update {:command {:field-values (m/via second {:form form-id :field "fld2" :value "draft 2"})}}}
                                            {:application-update {:command {:field-values (m/via second {:form form-id :field "fld2" :value "draft 3"})}}}]}
-                        (peek-queues))))
+                        (test-helpers/snapshot-subscription-queues))))
 
           (testing "with fourth draft that exceeds capacity"
             (log-test/with-log
@@ -374,7 +368,7 @@
                   (log-test/the-log)))
             (is (= 2 (frank-remaining-capacity)) "queue was emptied and now there's one message")
             (is (match? {:frank-client-id [{:application-update {:full-reload true}}]}
-                        (peek-queues))
+                        (test-helpers/snapshot-subscription-queues))
                 "tell frank to reload"))
 
           (testing "with a reload message already in the queue"
@@ -382,7 +376,7 @@
             (is (= 2 (frank-remaining-capacity)) "capacity remains 2 - there's still just one message enqueued")
             (is (match? {:frank-client-id [{:application-update {:full-reload true}}
                                            (m/mismatch {:application-update {:command {:type :application.command/save-draft}}})]}
-                        (peek-queues))
+                        (test-helpers/snapshot-subscription-queues))
                 "frank is still told to reload, and no other message gets published until frank reads this")))
 
         (testing "when frank eventually polls"
