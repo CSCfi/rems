@@ -1,19 +1,18 @@
 (ns ^:integration rems.test-event-notification
   (:require [clj-time.core :as time]
             [clojure.test :refer :all]
+            [rems.api.testing :refer [api-and-users-fixture api-call]]
             [rems.config]
-            [rems.service.command :as command]
-            [rems.api.testing :refer [api-fixture api-call]]
             [rems.db.events]
-            [rems.service.test-data :as test-data]
             [rems.db.test-data-helpers :as test-helpers]
             [rems.event-notification :as event-notification]
             [rems.json :as json]
+            [rems.service.command :as command]
             [stub-http.core :as stub]))
 
 (use-fixtures
   :each
-  api-fixture)
+  api-and-users-fixture)
 
 (deftest test-notify!
   (with-open [server (stub/start! {"/ok" {:status 200}
@@ -44,8 +43,6 @@
 
 (deftest test-event-notification
   ;; this is an integration test from commands to notifications
-  (test-data/create-test-api-key!)
-  (test-data/create-test-users-and-roles!)
   (with-open [server (stub/start! {"/created" {:status 200}
                                    "/all" {:status 200}
                                    "/no-application" {:status 200}})]
@@ -250,8 +247,6 @@
                 (is (not (contains? (:data no-app-request) :event/application)))))))))))
 
 (deftest test-event-notification-ordering
-  (test-data/create-test-api-key!)
-  (test-data/create-test-users-and-roles!)
   (with-open [server (stub/start! {"/" {:status 200}})]
     (with-redefs [rems.config/env (assoc rems.config/env
                                          :event-notification-targets [{:url (str (:uri server) "/")}])]

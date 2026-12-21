@@ -1,6 +1,6 @@
 (ns ^:integration rems.api.test-catalogue
   (:require [clojure.test :refer [deftest is testing use-fixtures]]
-            [rems.api.testing :refer [api-call api-fixture api-response authenticate read-body read-ok-body]]
+            [rems.api.testing :refer [api-call api-and-users-fixture api-response authenticate read-body read-ok-body]]
             [rems.config]
             [rems.db.category]
             [rems.db.test-data-helpers :as test-helpers]
@@ -13,11 +13,9 @@
 
 (use-fixtures
   :each
-  api-fixture)
+  api-and-users-fixture)
 
 (deftest test-catalogue-api
-  (test-data/create-test-api-key!)
-  (test-data/create-test-users-and-roles!)
   (let [res (test-helpers/create-resource! {:resource-ext-id "urn:1234"})]
     (test-helpers/create-catalogue-item! {:actor "owner" :resource-id res}))
   (let [items (-> (request :get "/api/catalogue/")
@@ -27,8 +25,6 @@
     (is (= ["urn:1234"] (map :resid items)))))
 
 (deftest test-catalogue-api-no-form
-  (test-data/create-test-api-key!)
-  (test-data/create-test-users-and-roles!)
   (let [form-id (test-helpers/create-form! {})
         res (test-helpers/create-resource! {:resource-ext-id "urn:5678"})]
     (test-helpers/create-catalogue-item! {:actor "owner" :form-id form-id :resource-id res})
@@ -40,8 +36,6 @@
                  (api-call :get "/api/catalogue/" nil test-data/+test-api-key+ "alice")))))))
 
 (deftest test-catalogue-api-security
-  (test-data/create-test-api-key!)
-  (test-data/create-test-users-and-roles!)
   (testing "catalogue-is-public true"
     (with-redefs [rems.config/env (assoc rems.config/env :catalogue-is-public true)]
       (is (api-call :get "/api/catalogue" nil nil nil) "should work without authentication")
@@ -60,9 +54,6 @@
         (update :start format-utc-datetime))))
 
 (deftest test-get-catalogue-tree
-  (test-data/create-test-api-key!)
-  (test-data/create-test-users-and-roles!)
-
   (let [get-category (fn [category]
                        (rems.db.category/get-category (:category/id category)))
         child {:category/id (test-helpers/create-category! {})}

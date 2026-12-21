@@ -112,8 +112,13 @@
      (et/go (or url (get-server-url)))
      (et/js-execute "if (window.hasOwnProperty('day8')) { day8?.re_frame_10x?.show_panel_BANG_(false) }"))))
 
+;; https://github.com/GoogleChrome/chrome-launcher/blob/main/docs/chrome-flags-for-tools.md#task-throttling
 (def ^:private driver-defaults
   {:args ["--lang=en-US"
+          "--disable-backgrounding-occluded-windows"
+          "--disable-renderer-backgrounding"
+          "--disable-background-timer-throttling"
+          "--disable-dev-shm-usage"
           "--disable-search-engine-choice-screen"] ; https://stackoverflow.com/a/78800001
    :prefs {:intl.accept_languages "en-US"
            :download.directory_upgrade true
@@ -300,18 +305,22 @@
 (def get-element-value (wrap-etaoin et/get-element-value))
 (def get-title (wrap-etaoin et/get-title))
 (def get-url (wrap-etaoin et/get-url))
+(def get-window-handles (wrap-etaoin et/get-window-handles))
 (def go (wrap-etaoin et/go))
 (def has-class-el? (wrap-etaoin et/has-class-el?))
 (def has-class? (wrap-etaoin et/has-class?))
 (def has-text? (wrap-etaoin et/has-text?))
 (def js-async (wrap-etaoin et/js-async))
 (def js-execute (wrap-etaoin et/js-execute))
+(def new-window (wrap-etaoin et/new-window))
 (def query (wrap-etaoin et/query))
 (def query-all (wrap-etaoin et/query-all))
 (def query-tree (wrap-etaoin et/query-tree))
 (def reload (wrap-etaoin et/reload))
 (def scroll-query (wrap-etaoin et/scroll-query))
 (def set-window-rect (wrap-etaoin et/set-window-rect))
+(def switch-window (wrap-etaoin et/switch-window))
+(def switch-window-next (wrap-etaoin et/switch-window-next))
 (def upload-file (wrap-etaoin et/upload-file))
 (def visible? (wrap-etaoin et/visible?))
 (def wait-disabled (wrap-etaoin et/wait-disabled))
@@ -621,6 +630,18 @@
   (doto (get-driver)
     (et/perform-actions (-> (et/make-key-input)
                             (et/add-key-press etaoin.keys/enter)))
+    (et/release-actions)))
+
+(defn mouse-click-on
+  ([q]
+   (mouse-click-on q etaoin.keys/mouse-left))
+  ([q btn]
+   (et/mouse-click-on (get-driver) btn q)))
+
+(defn press-tab []
+  (doto (get-driver)
+    (et/perform-actions (-> (et/make-key-input)
+                            (et/add-key-press etaoin.keys/tab)))
     (et/release-actions)))
 
 (defn context-assoc-element-text!

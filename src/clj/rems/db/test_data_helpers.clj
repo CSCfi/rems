@@ -1,6 +1,7 @@
 (ns rems.db.test-data-helpers
   (:require [clj-time.core :as time]
-            [medley.core :refer [assoc-some update-existing]]
+            [medley.core :refer [assoc-some update-existing find-first]]
+            [clojure.set]
             [clojure.test :refer [deftest is]]
             [com.rpl.specter :refer [ALL must transform]]
             [clojure.string :as str]
@@ -13,6 +14,7 @@
             [rems.service.organizations]
             [rems.service.resource]
             [rems.service.workflow]
+            [rems.subscriptions]
             [rems.config]
             [rems.db.applications]
             [rems.db.core :as db]
@@ -23,7 +25,8 @@
             [rems.db.user-mappings]
             [rems.testing-util :refer [with-user]]
             [rems.util :refer [to-bytes]])
-  (:import [java.util UUID]))
+  (:import [java.util UUID]
+           [java.util.concurrent ArrayBlockingQueue]))
 
 (defn select-config-langs [m]
   (select-keys m (:languages rems.config/env)))
@@ -323,6 +326,31 @@
                                                                      (str/join " ")))
                                                (or field-value "x"))})))))
 
+(defn fill-form-field-values!
+  "Find application by `:application-id`, and update it's form field values with `:field-values`"
+  [{:keys [application-id actor field-values] :as command}]
+  (let [{forms :application/forms} (rems.db.applications/get-application-for-user actor application-id)
+        form-id-diff (clojure.set/difference (into #{} (keep :form-id) field-values)
+                                             (into #{} (keep :form/id) forms))]
+    (assert (empty? form-id-diff)
+            (str "Form id " form-id-diff " does not exist on application"))
+    (command! (assoc (base-command command)
+                     :type :application.command/save-draft
+                     :field-values (for [{form-id :form/id
+                                          fields  :form/fields} forms
+                                         {field-id  :field/id
+                                          old-value :field/value
+                                          visible   :field/visible} fields
+                                         :when visible
+                                         :let [new-value (find-first (every-pred (comp #{form-id} :form)
+                                                                                 (comp #{field-id} :field))
+                                                                     field-values)]]
+                                     (cond-> {:form form-id
+                                              :field field-id
+                                              :value old-value}
+                                       (contains? new-value :value)
+                                       (assoc :value (:value new-value))))))))
+
 (defn fill-duo-codes! [{:keys [application-id actor duos] :as command}]
   (let [app (rems.db.applications/get-application-for-user actor application-id)]
     (command! (assoc (base-command command)
@@ -370,6 +398,7 @@
           "You have existing catalogue items, refusing to continue. An empty database is needed."))
 
 (defn invite-and-accept-member! [{:keys [actor application-id member]}]
+  {:pre [(map? member)]}
   (command! {:type :application.command/invite-member
              :actor actor
              :application-id application-id
@@ -381,3 +410,9 @@
                         :application/events
                         last
                         :invitation/token)}))
+
+(defn snapshot-subscription-queues []
+  (reduce-kv (fn [acc client-id {:keys [^ArrayBlockingQueue queue]}]
+               (assoc acc client-id (vec (some-> queue .toArray))))
+             {}
+             (:clients @rems.subscriptions/subscribers-a)))
