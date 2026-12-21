@@ -1416,7 +1416,7 @@
 (defn create-demo-data! []
   (test-helpers/assert-no-existing-data!)
   (let [[users user-data] (case (:authentication rems.config/env)
-                            :oidc [+oidc-users+ +oidc-user-data+]
+                            (:oidc :oidc+dpop) [+oidc-users+ +oidc-user-data+]
                             [+demo-users+ +demo-user-data+])]
     (rems.db.api-key/add-api-key! 55 {:comment "Finna"})
     (create-users-and-roles! users user-data)
