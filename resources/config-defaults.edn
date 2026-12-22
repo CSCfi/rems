@@ -91,7 +91,8 @@
  ;; Example:
  ;;
  ;;   :oidc-extra-attributes [{:attribute "groups"
- ;;                            :name {:en "Groups" :fi "Ryhmät"}}
+ ;;                            :name {:en "Groups" :fi "Ryhmät"}
+ ;;                            :oidc-form-field true}
  ;;                           {:attribute "employeeNumber"}]
  :oidc-extra-attributes []
  ;; For OIDC, the userid attribute is always required.

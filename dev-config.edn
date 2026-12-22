@@ -18,7 +18,8 @@
  :oidc-extra-attributes [{:attribute "nickname" :name {:en "Nickname" :fi "Lempinimi" :da "Kaldenavn"}}
                          {:attribute "picture"}
                          {:attribute "organizations"}
-                         {:attribute "groups" :name {:en "Groups" :fi "Ryhmät" :sv "Grupper" :da "Grupper"}}]
+                         {:attribute "groups" :name {:en "Groups" :fi "Ryhmät" :sv "Grupper" :da "Grupper"} :oidc-form-field true}
+                         {:attribute "project-memberships" :name {:en "Project memberships"} :oidc-form-field true}]
  :languages [:en :fi :sv]
  :public-url "http://localhost:3000/"
  :extra-pages [{:id "about"
