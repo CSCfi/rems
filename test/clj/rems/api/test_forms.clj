@@ -200,7 +200,11 @@
                                   :field/optional true}
                                  {:field/type :attachment
                                   :field/title localized
-                                  :field/optional false}]}]
+                                  :field/optional false}
+                                 {:field/type :oidc-select
+                                  :field/title localized
+                                  :field/attribute "groups"
+                                  :field/optional true}]}]
 
     (is (= (:vs (:field/type schema/FieldTemplate))
            (set (map :field/type (:form/fields form-spec))))

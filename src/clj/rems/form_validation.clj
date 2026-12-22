@@ -63,7 +63,7 @@
     (contains? allowed-values (:field/value field))))
 
 (defn- invalid-option-error [field]
-  (when (= (:field/type field) :option)
+  (when (contains? #{:option :oidc-select} (:field/type field))
     (when-not (option-value-valid? field)
       {:field-id (:field/id field)
        :type     :t.form.validation/invalid-value})))

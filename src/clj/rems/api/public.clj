@@ -35,6 +35,7 @@
    :languages [s/Keyword]
    :default-language s/Keyword
    :oidc-extra-attributes [{:attribute s/Str
+                            (s/optional-key :oidc-form-field) s/Bool
                             s/Keyword s/Any}]
    :dev s/Bool
    (s/optional-key :enable-doi) s/Bool

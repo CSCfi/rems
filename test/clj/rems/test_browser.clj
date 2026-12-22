@@ -949,7 +949,10 @@
                                             :field/value (btu/context-getx :phone-number)}
                                            {:field/type "ip-address"
                                             :field/title {:en "IP address"}
-                                            :field/value (btu/context-getx :ip-address)}]}
+                                            :field/value (btu/context-getx :ip-address)}
+                                           {:field/type "oidc-select"
+                                            :field/title {:en "Identity provider list"}
+                                            :field/value str/blank?}]}
                             {:form/title "Simple form"
                              :form/fields [{:field/type "text"
                                             :field/title {:en "Simple text field"}

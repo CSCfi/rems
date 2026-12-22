@@ -231,7 +231,13 @@
            (assoc table-field :field/optional true)]
           max-length-field-example ; array of fields
           [(assoc phone-number-field :field/optional true)
-           (assoc ip-address-field :field/optional true)]))
+           (assoc ip-address-field :field/optional true)
+           {:field/type :oidc-select
+            :field/title {:en "Identity provider list"
+                          :fi "Identiteetinhallinnan valintalista"
+                          :sv "Identitetsbaserad lista"}
+            :field/attribute "groups"
+            :field/optional true}]))
 
 (deftest test-all-field-types-example
   (is (= (:vs (:field/type schema/FieldTemplate))

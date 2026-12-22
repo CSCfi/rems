@@ -153,6 +153,18 @@
   (when-not (application-util/is-handler? application actor)
     (unbundlable-catalogue-items catalogue-item-ids injections)))
 
+(defn- add-oidc-field-options [form applicant]
+  (update form :form/fields
+          (fn [fields]
+            (mapv (fn [field]
+                    (if (and (= :oidc-select (:field/type field))
+                             (string? (:field/attribute field)))
+                      (assoc field
+                             :field/options (form/oidc-attribute-options
+                                             (get applicant (keyword (:field/attribute field)))))
+                      field))
+                  fields))))
+
 (defn- form-validation-warnings [forms]
   (let [warnings (for [form forms
                        warning (form-validation/validate-fields (:form/fields form))]
@@ -294,9 +306,28 @@
   (let [forms (for [form (:application/forms application)]
                 (-> form
                     (form/enrich-form-answers field-values nil)
-                    (form/enrich-form-field-visible)))]
+                    (form/enrich-form-field-visible)
+                    (add-oidc-field-options (:application/applicant application))))]
     (merge (form-validation-errors forms)
            (form-validation-warnings forms))))
+
+(deftest test-validate-application-oidc-select
+  (let [application {:application/applicant {:groups ["group-a" "group-b"]}
+                     :application/forms [{:form/id 1
+                                          :form/fields [{:field/id "groups"
+                                                         :field/type :oidc-select
+                                                         :field/attribute "groups"
+                                                         :field/title {:en "Groups"}
+                                                         :field/optional true}]}]}]
+    (is (nil? (:errors (validate-application application
+                                             [{:form 1 :field "groups" :value "group-a"}])))
+        "applicant attribute values are accepted")
+    (is (= [{:form-id 1
+             :field-id "groups"
+             :type :t.form.validation/invalid-value}]
+           (vec (:errors (validate-application application
+                                               [{:form 1 :field "groups" :value "not-a-group"}]))))
+        "values not present in the applicant attribute are rejected")))
 
 (defmethod command-handler :application.command/save-draft
   [cmd application _injections]
@@ -304,7 +335,8 @@
         forms (for [form (:application/forms application)]
                 (-> form
                     (form/enrich-form-answers answers nil)
-                    (form/enrich-form-field-visible)))
+                    (form/enrich-form-field-visible)
+                    (add-oidc-field-options (:application/applicant application))))
         visible-values (for [form forms
                              field (:form/fields form)
                              :when (:field/visible field)]
@@ -323,7 +355,8 @@
   [cmd application _injections]
   (or (merge-with concat
                   (licenses-not-accepted-error application (:actor cmd))
-                  (form-validation-errors (:application/forms application)))
+                  (form-validation-errors (map #(add-oidc-field-options % (:application/applicant application))
+                                               (:application/forms application))))
       (ok {:event/type :application.event/submitted})))
 
 (defmethod command-handler :application.command/approve
