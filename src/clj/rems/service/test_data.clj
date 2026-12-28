@@ -877,6 +877,19 @@
                                                                                                                        :fi "Esimerkkilomake kaikin kenttätyypein"
                                                                                                                        :sv "Exempelblankett med alla fälttyper"})
 
+        oidc-extra-attributes-form (test-helpers/create-form! {:actor owner
+                                                               :organization {:organization/id "nbn"}
+                                                               :form/internal-name "OIDC project memberships example"
+                                                               :form/external-title {:en "OIDC project memberships example"
+                                                                                     :fi "OIDC-projektijäsenyyksien esimerkki"
+                                                                                     :sv "Exempel på OIDC-projektmedlemskap"}
+                                                               :form/fields [{:field/type :oidc-select
+                                                                              :field/title {:en "Project memberships"
+                                                                                            :fi "Projektijäsenyydet"
+                                                                                            :sv "Projektmedlemskap"}
+                                                                              :field/attribute "project-memberships"
+                                                                              :field/optional true}]})
+
         form-with-public-and-private-fields (test-helpers/create-form! {:actor owner
                                                                         :organization {:organization/id "nbn"}
                                                                         :form/internal-name "Public and private fields form"
@@ -988,6 +1001,15 @@
                                           :form-id form
                                           :organization {:organization/id "nbn"}
                                           :workflow-id (:decider workflows)
+                                          :categories [special-category]})
+    (test-helpers/create-catalogue-item! {:actor owner
+                                          :title {:en "OIDC project memberships example"
+                                                  :fi "OIDC-projektijäsenyyksien esimerkki"
+                                                  :sv "Exempel på OIDC-projektmedlemskap"}
+                                          :resource-id res1
+                                          :form-id oidc-extra-attributes-form
+                                          :organization {:organization/id "nbn"}
+                                          :workflow-id (:default workflows)
                                           :categories [special-category]})
     (test-helpers/create-catalogue-item! {:actor owner
                                           :title {:en "Handlers vote"

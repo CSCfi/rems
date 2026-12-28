@@ -8,6 +8,8 @@ have notable changes.
 
 Changes since v2.42
 
+- Added OIDC attribute dropdown fields to application forms. With OIDC authentication enabled, attributes marked with `:oidc-form-field true` can be selected in the form editor; applicants choose from their own attribute values.
+
 ## v2.42 "Baana" 2026-12-01
 
 ### Additions

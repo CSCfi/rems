@@ -49,8 +49,9 @@ The `:oidc` authentication method has the following configuration options:
   `:oidc-email-attributes ["email"]`
 * `:oidc-extra-attributes` - extra attributes to read and store for users. An attribute
   can be made available as a form field by adding `:oidc-form-field true`. The form
-  editor then lets owners add a dropdown populated from that attribute for each applicant.
-  For example:
+  editor then lets owners add a dropdown populated with that attribute's values for each
+  applicant. The identity provider must supply the attribute as a string or a sequence
+  of strings. REMS validates the applicant's selection against those values. For example:
 
   ```clojure
   :oidc-extra-attributes [{:attribute "groups"
