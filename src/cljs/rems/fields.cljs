@@ -231,7 +231,9 @@
         optional (:field/optional opts)]
     [field-wrapper
      (assoc opts :readonly-component [readonly-field {:id (field-name opts)
-                                                      :value (option-label value options)}])
+                                                      :value (or (option-label value options)
+                                                                 (when (= :oidc-select (:field/type opts))
+                                                                   value))}])
      (into [:select.form-control {:id (field-name opts)
                                   :name (field-name opts)
                                   :class (when validation "is-invalid")
@@ -246,6 +248,14 @@
            (for [{:keys [key label]} options]
              [:option {:value key}
               (localized label)]))]))
+
+(defn oidc-select-field [field]
+  (let [values (if (:field/preview? field)
+                 ["Example value 1" "Example value 2"]
+                 (when-not (:readonly field)
+                   (get @rems.globals/user (keyword (:field/attribute field)))))
+        options (common-form/oidc-attribute-options values)]
+    [option-field (assoc field :field/options options)]))
 
 (defn label [opts]
   (let [title (-> opts :field/title localized label->hiccup)]
@@ -470,6 +480,7 @@
       :header [header-field field]
       :label [label field]
       :multiselect [multiselect-field field]
+      :oidc-select [oidc-select-field field]
       :option [option-field field]
       :phone-number [text-field field]
       :ip-address [text-field field]

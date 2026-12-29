@@ -45,6 +45,14 @@
         (disj ""))
     #{}))
 
+(defn oidc-attribute-values [value]
+  (let [values (if (sequential? value) value [value])]
+    (into [] (filter string?) values)))
+
+(defn oidc-attribute-options [value]
+  (mapv (fn [value] {:key value :label {:en value}})
+        (oidc-attribute-values value)))
+
 (deftest test-parse-unparse-multiselect-values
   (is (= #{} (parse-multiselect-values "")))
   (is (= #{} (parse-multiselect-values nil)))
@@ -54,6 +62,16 @@
   (is (= "yes" (unparse-multiselect-values #{"yes"})))
   (is (= #{"yes" "maybe" "no"} (parse-multiselect-values "yes maybe no")))
   (is (= "maybe no yes" (unparse-multiselect-values #{"yes" "maybe" "no"}))))
+
+(deftest test-oidc-attribute-values
+  (is (= ["group-a"] (oidc-attribute-values "group-a")))
+  (is (= ["group-a" "group-b"] (oidc-attribute-values ["group-a" "group-b" nil])))
+  (is (= [] (oidc-attribute-values nil))))
+
+(deftest test-oidc-attribute-options
+  (is (= [{:key "group-a" :label {:en "group-a"}}
+          {:key "group-b" :label {:en "group-b"}}]
+         (oidc-attribute-options ["group-a" "group-b"]))))
 
 (defn- raw-answers->formatted [raw-answers]
   (build-index {:keys [:form :field] :value-fn :value} raw-answers))
@@ -96,6 +114,9 @@
 
 (defn supports-options? [field]
   (contains? #{:option :multiselect} (:field/type field)))
+
+(defn supports-oidc-attribute? [field]
+  (= :oidc-select (:field/type field)))
 
 (defn supports-privacy? [field]
   (not (contains? #{:label :header} (:field/type field))))
@@ -207,7 +228,7 @@
               (str/blank? (:organization/id organization)))
       {:organization :t.form.validation/required})))
 
-(def field-types #{:attachment :date :description :email :header :ip-address :label :multiselect :phone-number :option :text :texta :table})
+(def field-types #{:attachment :date :description :email :header :ip-address :label :multiselect :oidc-select :phone-number :option :text :texta :table})
 
 (defn- validate-field-type [m]
   (let [type (keyword (get m :field/type))]
@@ -360,6 +381,9 @@
                         (if (supports-options? field)
                           (validate-options (:field/options field) languages)
                           (validate-not-present field :field/options))
+                        (if (supports-oidc-attribute? field)
+                          (validate-text-field field :field/attribute)
+                          (validate-not-present field :field/attribute))
                         (if (supports-columns? field)
                           (validate-columns (:field/columns field) languages)
                           (validate-not-present field :field/columns))
@@ -522,6 +546,18 @@
                                                                 :fi :t.form.validation/required}}}}}}
                    empty-label
                    nil-label))))))
+
+    (testing "OIDC attribute fields"
+      (let [form (assoc form :form/fields
+                        [{:field/title {:en "en" :fi "fi"}
+                          :field/type :oidc-select
+                          :field/attribute "groups"
+                          :field/optional false}])]
+        (is (empty? (validate-form-template form languages)))
+        (is (= {:form/fields {0 {:field/attribute :t.form.validation/required}}}
+               (validate-form-template (update-in form [:form/fields 0] dissoc :field/attribute) languages)))
+        (is (= {:form/fields {0 {:field/options :t.form.validation/unsupported}}}
+               (validate-form-template (assoc-in form [:form/fields 0 :field/options] []) languages)))))
 
     (testing "multiselect fields"
       (let [form (assoc form :form/fields

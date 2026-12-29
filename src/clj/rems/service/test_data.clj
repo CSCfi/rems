@@ -231,7 +231,13 @@
            (assoc table-field :field/optional true)]
           max-length-field-example ; array of fields
           [(assoc phone-number-field :field/optional true)
-           (assoc ip-address-field :field/optional true)]))
+           (assoc ip-address-field :field/optional true)
+           {:field/type :oidc-select
+            :field/title {:en "Identity provider list"
+                          :fi "Identiteetinhallinnan valintalista"
+                          :sv "Identitetsbaserad lista"}
+            :field/attribute "groups"
+            :field/optional true}]))
 
 (deftest test-all-field-types-example
   (is (= (:vs (:field/type schema/FieldTemplate))
@@ -871,6 +877,19 @@
                                                                                                                        :fi "Esimerkkilomake kaikin kenttätyypein"
                                                                                                                        :sv "Exempelblankett med alla fälttyper"})
 
+        oidc-extra-attributes-form (test-helpers/create-form! {:actor owner
+                                                               :organization {:organization/id "nbn"}
+                                                               :form/internal-name "OIDC project memberships example"
+                                                               :form/external-title {:en "OIDC project memberships example"
+                                                                                     :fi "OIDC-projektijäsenyyksien esimerkki"
+                                                                                     :sv "Exempel på OIDC-projektmedlemskap"}
+                                                               :form/fields [{:field/type :oidc-select
+                                                                              :field/title {:en "Project memberships"
+                                                                                            :fi "Projektijäsenyydet"
+                                                                                            :sv "Projektmedlemskap"}
+                                                                              :field/attribute "project-memberships"
+                                                                              :field/optional true}]})
+
         form-with-public-and-private-fields (test-helpers/create-form! {:actor owner
                                                                         :organization {:organization/id "nbn"}
                                                                         :form/internal-name "Public and private fields form"
@@ -982,6 +1001,15 @@
                                           :form-id form
                                           :organization {:organization/id "nbn"}
                                           :workflow-id (:decider workflows)
+                                          :categories [special-category]})
+    (test-helpers/create-catalogue-item! {:actor owner
+                                          :title {:en "OIDC project memberships example"
+                                                  :fi "OIDC-projektijäsenyyksien esimerkki"
+                                                  :sv "Exempel på OIDC-projektmedlemskap"}
+                                          :resource-id res1
+                                          :form-id oidc-extra-attributes-form
+                                          :organization {:organization/id "nbn"}
+                                          :workflow-id (:default workflows)
                                           :categories [special-category]})
     (test-helpers/create-catalogue-item! {:actor owner
                                           :title {:en "Handlers vote"

@@ -334,7 +334,10 @@
                  (#'pdf/render-application (rems.db.applications/get-application-for-user "carl" application-id)))))))))
 
 (deftest test-pdf-gold-standard
-  (test-helpers/create-user! {:userid "alice" :name "Alice Applicant" :email "alice@example.com"})
+  (test-helpers/create-user! {:userid "alice"
+                              :name "Alice Applicant"
+                              :email "alice@example.com"
+                              :groups ["pdf test"]})
   (test-helpers/create-user! {:userid "beth" :name "Beth Applicant" :email "beth@example.com"})
   (test-helpers/create-user! {:userid "david" :name "David Decider" :email "david@example.com"})
   (let [lic1 (test-helpers/create-license! {:license/type :link
@@ -525,7 +528,9 @@
                  [[:paragraph pdf/field-heading-style "Phone number"]
                   [:paragraph "+358451110000"]]
                  [[:paragraph pdf/field-heading-style "IP address"]
-                  [:paragraph "142.250.74.110"]]]]]
+                  [:paragraph "142.250.74.110"]]
+                 [[:paragraph pdf/field-heading-style "Identity provider list"]
+                  [:paragraph "pdf test"]]]]]
               [[:heading pdf/heading-style "Events"]
                [:paragraph pdf/field-style
                 [:list

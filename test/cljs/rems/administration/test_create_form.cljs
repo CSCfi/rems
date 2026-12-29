@@ -212,6 +212,19 @@
                (mapv build-request-field
                      (assoc-in fields [0 :field/info-text :fi] ""))))))))
 
+(deftest build-request-oidc-select-field-test
+  (set-languages! [:en :fi])
+  (is (= {:field/id "fld1"
+          :field/title {:en "Groups" :fi "Ryhmät"}
+          :field/type :oidc-select
+          :field/optional true
+          :field/attribute "groups"}
+         (build-request-field {:field/id "fld1"
+                               :field/title {:en "Groups" :fi "Ryhmät"}
+                               :field/type :oidc-select
+                               :field/optional true
+                               :field/attribute "groups"}))))
+
 (deftest build-request-test
   (set-languages! [:en :fi])
 

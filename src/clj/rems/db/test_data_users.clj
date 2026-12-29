@@ -50,8 +50,8 @@
 
 (def +fake-id-data+
   {"developer" {:sub "developer" :email "developer@example.com" :name "Developer" :nickname "The Dev"}
-   "alice" {:sub "alice" :email "alice@example.com" :name "Alice Applicant" :organizations [{:organization/id "default"}] :nickname "In Wonderland"}
-   "malice" {:sub "malice" :email "malice@example.com" :name "Malice Applicant" :twinOf "alice" :other "Attribute Value"}
+   "alice" {:sub "alice" :email "alice@example.com" :name "Alice Applicant" :organizations [{:organization/id "default"}] :nickname "In Wonderland" :groups {"Testing" "Group Alpha"} :project-memberships ["Project Alpha" "Project Beta"]}
+   "malice" {:sub "malice" :email "malice@example.com" :name "Malice Applicant" :twinOf "alice" :other "Attribute Value" :groups {"Testing" "Group Beta"} :project-memberships ["Project Beta"]}
    "handler" {:sub "handler" :email "handler@example.com" :name "Hannah Handler"}
    "carl" {:sub "carl" :email "carl@example.com" :name "Carl Reviewer"}
    "diana" {:sub "diana" :email "diana@example.com" :name "Diana Decider"}

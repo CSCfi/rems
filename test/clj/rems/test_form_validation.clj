@@ -334,3 +334,13 @@
                               :field/visible  true
                               :field/value    "+358450000100"}])))))
 
+(deftest test-oidc-select-validation
+  (let [field {:field/id "groups"
+               :field/type :oidc-select
+               :field/visible true
+               :field/optional true
+               :field/options [{:key "group-a"} {:key "group-b"}]}]
+    (is (nil? (validate-fields [(assoc field :field/value "group-a")])))
+    (is (= [{:type :t.form.validation/invalid-value :field-id "groups"}]
+           (validate-fields [(assoc field :field/value "not-a-group")])))))
+

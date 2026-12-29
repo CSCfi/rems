@@ -47,7 +47,17 @@ The `:oidc` authentication method has the following configuration options:
 * `:oidc-email-attributes` – which id-token attributes can be used as the email address of the user, first will be used
   Like in the default:
   `:oidc-email-attributes ["email"]`
-* `:oidc-extra-attributes` - extra attributes to read and store for users
+* `:oidc-extra-attributes` - extra attributes to read and store for users. An attribute
+  can be made available as a form field by adding `:oidc-form-field true`. The form
+  editor then lets owners add a dropdown populated with that attribute's values for each
+  applicant. The identity provider must supply the attribute as a string or a sequence
+  of strings. REMS validates the applicant's selection against those values. For example:
+
+  ```clojure
+  :oidc-extra-attributes [{:attribute "groups"
+                           :name {:en "Groups" :fi "Ryhmät"}
+                           :oidc-form-field true}]
+  ```
 * `:oidc-require-name` - whether a non-empty name attribute is required (defaults to true)
 * `:oidc-require-email` - whether a non-empty email attribute is required (defaults to false)
 * `:public-url` - the redirect uri sent to the openid endpoint is `{public-url}/oidc-callback`

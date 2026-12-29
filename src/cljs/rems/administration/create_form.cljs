@@ -31,6 +31,7 @@
             [rems.fields :as fields]
             [rems.flash-message :as flash-message]
             [rems.focus :as focus]
+            [rems.globals]
             [rems.spinner :as spinner]
             [rems.text :refer [localized text text-format]]
             [rems.util :refer [event-value get-bounding-client-rect navigate! on-element-appear on-element-appear-async post! put! trim-when-string visibility-ratio]]))
@@ -168,6 +169,7 @@
         max-length? (common-form/supports-max-length? field)
         optional? (common-form/supports-optional? field)
         options? (common-form/supports-options? field)
+        oidc-attribute? (common-form/supports-oidc-attribute? field)
         placeholder? (common-form/supports-placeholder? field)
         privacy? (common-form/supports-privacy? field)
         visibility? (common-form/supports-visibility? field)]
@@ -189,6 +191,8 @@
              {:field/options (for [{:keys [key label]} (:field/options field)]
                                {:key key
                                 :label (build-localized-string label)})})
+           (when oidc-attribute?
+             {:field/attribute (:field/attribute field)})
            (when columns?
              {:field/columns (for [{:keys [key label]} (:field/columns field)]
                                {:key key
@@ -356,6 +360,26 @@
                                   [atoms/add-symbol] " " [text :t.create-form/add-option]]
                           :on-click #(rf/dispatch [::add-option field-index])}]]]))
 
+(defn- oidc-form-attributes []
+  (when (= :oidc (:authentication @rems.globals/config))
+    (filter :oidc-form-field (:oidc-extra-attributes @rems.globals/config))))
+
+(defn- form-field-oidc-attribute [field-index]
+  (let [key-path [:form/fields field-index :field/attribute]
+        value @(rf/subscribe [::get-in-form key-path])
+        error @(rf/subscribe [::get-form-error key-path])
+        id (str "fields-" field-index "-oidc-attribute")]
+    [:div.form-group.field
+     [:label {:for id} (text :t.create-form/oidc-attribute)]
+     [:select.form-control
+      {:id id
+       :class (when error "is-invalid")
+       :value (or value "")
+       :on-change #(update-form context key-path (event-value %))}
+      [:option {:value ""}]
+      (for [{:keys [attribute name]} (oidc-form-attributes)]
+        ^{:key attribute}
+        [:option {:value attribute} (or (localized name) attribute)])]]))
 
 
 ;;; column fields
@@ -505,19 +529,21 @@
                                :keys [:form/fields field-index :field/type]
                                :label (text :t.create-form/field-type)
                                :orientation :horizontal
-                               :options [{:value :description :label (text :t.create-form/type-description)}
-                                         {:value :text :label (text :t.create-form/type-text)}
-                                         {:value :texta :label (text :t.create-form/type-texta)}
-                                         {:value :option :label (text :t.create-form/type-option)}
-                                         {:value :multiselect :label (text :t.create-form/type-multiselect)}
-                                         {:value :table :label (text :t.create-form/type-table)}
-                                         {:value :date :label (text :t.create-form/type-date)}
-                                         {:value :email :label (text :t.create-form/type-email)}
-                                         {:value :phone-number :label (text :t.create-form/type-phone-number)}
-                                         {:value :ip-address :label (text :t.create-form/type-ip-address)}
-                                         {:value :attachment :label (text :t.create-form/type-attachment)}
-                                         {:value :label :label (text :t.create-form/type-label)}
-                                         {:value :header :label (text :t.create-form/type-header)}]}])
+                               :options (concat [{:value :description :label (text :t.create-form/type-description)}
+                                                 {:value :text :label (text :t.create-form/type-text)}
+                                                 {:value :texta :label (text :t.create-form/type-texta)}
+                                                 {:value :option :label (text :t.create-form/type-option)}
+                                                 {:value :multiselect :label (text :t.create-form/type-multiselect)}]
+                                                (when (seq (oidc-form-attributes))
+                                                  [{:value :oidc-select :label (text :t.create-form/type-oidc-select)}])
+                                                [{:value :table :label (text :t.create-form/type-table)}
+                                                 {:value :date :label (text :t.create-form/type-date)}
+                                                 {:value :email :label (text :t.create-form/type-email)}
+                                                 {:value :phone-number :label (text :t.create-form/type-phone-number)}
+                                                 {:value :ip-address :label (text :t.create-form/type-ip-address)}
+                                                 {:value :attachment :label (text :t.create-form/type-attachment)}
+                                                 {:value :label :label (text :t.create-form/type-label)}
+                                                 {:value :header :label (text :t.create-form/type-header)}])}])
 
 (defn- form-field-optional-checkbox [field-index]
   [checkbox context {:keys [:form/fields field-index :field/optional]
@@ -554,6 +580,9 @@
             (for [[lang error] (:field/info-text field-errors)]
               (format-validation-link (str "fields-" field-index "-info-text-" (name lang))
                                       (format-error-for-localized-field error :t.create-form/info-text lang)))
+            (when-let [error (:field/attribute field-errors)]
+              [(format-validation-link (str "fields-" field-index "-oidc-attribute")
+                                       (text-format error (text :t.create-form/oidc-attribute)))])
             (when (:field/max-length field-errors)
               [(format-validation-link (str "fields-" field-index "-max-length")
                                        (str (text :t.create-form/maxlength) ": " (text (:field/max-length field-errors))))])
@@ -652,6 +681,7 @@
         info-text? (common-form/supports-info-text? field)
         optional? (common-form/supports-optional? field)
         options? (common-form/supports-options? field)
+        oidc-attribute? (common-form/supports-oidc-attribute? field)
         placeholder? (common-form/supports-placeholder? field)
         collapsible-id (field-collapsible-id (:field/id field))]
 
@@ -670,6 +700,7 @@
 
                  (when placeholder? [form-field-placeholder-field idx (:field/id field)])
                  (when options? [form-field-option-fields idx])
+                 (when oidc-attribute? [form-field-oidc-attribute idx])
                  (when info-text? [form-field-info-text idx (:field/id field)])
 
                  [form-field-additional-settings idx {:field-id (:field/id field)
@@ -726,6 +757,7 @@
     [:<>
      [fields/field (assoc field
                           :form/id 1 ; dummy value
+                          :field/preview? true
                           :on-change (r/partial reset! preview)
                           :field/value @preview)]
      ;; performance trick, to avoid referencing all preview fields
