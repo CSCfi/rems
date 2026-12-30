@@ -116,10 +116,13 @@
 (def ^:private driver-defaults
   {:args ["--lang=en-US"
           "--disable-backgrounding-occluded-windows"
+          "--disable-background-networking"
+          "--disable-default-apps"
           "--disable-renderer-backgrounding"
           "--disable-background-timer-throttling"
           "--disable-dev-shm-usage"
-          "--disable-search-engine-choice-screen"] ; https://stackoverflow.com/a/78800001
+          "--disable-search-engine-choice-screen"  ; https://stackoverflow.com/a/78800001
+          "--metrics-recording-only"]
    :prefs {:intl.accept_languages "en-US"
            :download.directory_upgrade true
            :safebrowsing.enabled false
