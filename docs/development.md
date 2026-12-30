@@ -130,6 +130,11 @@ HEADLESS=0 lein browsertests                                     # to see all br
 HEADLESS=0 lein kaocha --focus rems.test-browser/test-blacklist  # to see a specific browser test
 ```
 
+When the tests complete, Chrome for Testing instances are not automatically stopped. This can be useful sometimes when you need to see a test failure in a non-headless live browser (the server process will be gone though). On subsequent runs, keeping the previous browser process around isn't necessary, and you might want to kill the dangling processes manually to keep them from accumulating in the background, which may happen unnoticed if running headless. For example,
+```
+pkill 'Google Chrome for Testing'; pkill chromedriver ; lein kaocha --focus rems.test-browser/test-new-application
+```
+
 ### ClojureScript tests
 
 We have some tests for specifically ClojureScript code. A helper runs them with
