@@ -39,7 +39,9 @@
       :query-params [{client-id :- (describe s/Uuid "client (tab) identity") nil}
                      {application-id :- (describe s/Int "(optional) application subscribed to") nil}]
       :responses {200 {:schema ConnectionUpdatedResponse}
-                  404 {:schema s/Str :description "Not found"}}
+                  404 {:schema s/Str :description "Not found"}
+                  501 {:description "Multi-user editing is not enabled."}}
+      (rems.subscriptions/check-enabled!)
       (cond
         (false? (rems.subscriptions/client-id-belongs-to-user? client-id (getx-user-id)))
         (rems.auth.util/throw-forbidden)

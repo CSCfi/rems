@@ -9,9 +9,10 @@
 
 (defn default-headers [request]
   (if (local-uri? request)
-    (-> request
-        (update :headers #(merge {"x-csrf-token" js/csrfToken} %))
-        (assoc-in [:headers "x-rems-client-id"] (str @rems.globals/client-id)))
+    (let [client-id @rems.globals/client-id] ; only when multi-user editing is enabled
+      (cond-> request
+        true (update :headers #(merge {"x-csrf-token" js/csrfToken} %))
+        client-id (assoc-in [:headers "x-rems-client-id"] (str client-id))))
     request))
 
 (defn- split-words [str]

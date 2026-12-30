@@ -52,8 +52,13 @@
 
      {:db (assoc-in db [::server-connection :status] :fetching)})))
 
-(defn open-server-connection! []
-  (let [client-id (random-uuid)]
-    (reset! rems.globals/client-id client-id)
-    (rf/dispatch [::set-client-id client-id])
-    (rf/dispatch [::long-poll])))
+(defn open-server-connection!
+  "Starts long polling, if multi-user editing is enabled.
+
+  NB: must be called after `rems.globals/config` has been set."
+  []
+  (when (:enable-multi-user-editing @rems.globals/config)
+    (let [client-id (random-uuid)]
+      (reset! rems.globals/client-id client-id)
+      (rf/dispatch [::set-client-id client-id])
+      (rf/dispatch [::long-poll]))))

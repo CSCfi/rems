@@ -644,11 +644,11 @@
   (version-info)
   (load-interceptors!)
   (rems.keepalive/register-keepalive-listeners!)
-  (rems.subscription/open-server-connection!)
   ;; see also: lazy-load-data! and dev-reload-button
   (hook-browser-navigation!))
 
 (defn ^:export mount []
+  (rems.subscription/open-server-connection!)
   (mount-components))
 
 (defn ^:export setIdentity [user-and-roles]

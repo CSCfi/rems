@@ -303,10 +303,10 @@
 (defn wrap-client-id
   "Bind `context/*client-id*` to the user's browser tab id for multi-user editing"
   [handler]
-  ;; todo feature flag
   (fn [request]
-    (binding [context/*client-id* (some-> (get-in request [:headers "x-rems-client-id"])
-                                          parse-uuid)]
+    (binding [context/*client-id* (when (:enable-multi-user-editing env)
+                                    (some-> (get-in request [:headers "x-rems-client-id"])
+                                            parse-uuid))]
       (handler request))))
 
 (defn wrap-base [handler]

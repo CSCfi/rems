@@ -313,7 +313,9 @@
       :path-params [application-id :- (describe s/Int "application id")]
       :body [request ApplicationFocusRequest]
       :responses {200 {:schema ApplicationFocusResponse}
-                  404 {:schema s/Str :description "Not found"}}
+                  404 {:schema s/Str :description "Not found"}
+                  501 {:description "Multi-user editing is not enabled."}}
+      (rems.subscriptions/check-enabled!)
       (cond
         (false? (rems.subscriptions/client-id-belongs-to-user? (:client-id request) (getx-user-id)))
         (rems.auth.util/throw-forbidden)

@@ -39,6 +39,7 @@
                     :enable-catalogue-hierarchy
                     :application-list-hidden-columns
                     :enable-autosave
+                    :enable-multi-user-editing
                     :show-resources-section
                     :show-attachment-zip-action
                     :show-pdf-action

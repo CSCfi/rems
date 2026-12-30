@@ -73,5 +73,6 @@
  :enable-catalogue-hierarchy true
  :enable-voting true
  :enable-processing-states true
+ :enable-multi-user-editing true
  :multi-user-editing-poll-timeout-s 2
  :enable-extended-logging true}

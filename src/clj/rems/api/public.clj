@@ -46,6 +46,7 @@
    (s/optional-key :enable-catalogue-hierarchy) s/Bool
    (s/optional-key :application-list-hidden-columns) [s/Keyword]
    (s/optional-key :enable-autosave) s/Bool
+   (s/optional-key :enable-multi-user-editing) s/Bool
    (s/optional-key :show-resources-section) s/Bool
    (s/optional-key :show-attachment-zip-action) s/Bool
    (s/optional-key :show-pdf-action) s/Bool

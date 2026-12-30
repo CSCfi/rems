@@ -1,11 +1,13 @@
 (ns ^:integration rems.api.test-subscriptions
   (:require [clojure.test :refer [are deftest is testing use-fixtures]]
+            [clojure.tools.logging.test :as log-test]
             [matcher-combinators.matchers :as m]
             [matcher-combinators.test]
             [rems.api.testing :refer [api-and-users-fixture authenticate
                                       read-body read-ok-body
                                       response-is-forbidden?
-                                      response-is-bad-request? with-client-id]]
+                                      response-is-bad-request?
+                                      response-is-not-implemented? with-client-id]]
             [rems.config]
             [rems.db.applications]
             [rems.db.form]
@@ -198,3 +200,33 @@
       (testing "with non-existent user"
         (is (response-is-forbidden? (get-long-poll application-id "unknown" (random-uuid))))
         (is (response-is-forbidden? (get-long-poll application-id "unknown" alice-client)))))))
+
+(deftest test-multi-user-editing-disabled
+  (reset! rems.subscriptions/subscribers-a {})
+  (let [form-id (test-helpers/create-form! {:form/fields [{:field/id "fld1"
+                                                           :field/title {:en "Field" :fi "Kenttä" :sv "Fält"}
+                                                           :field/type :text
+                                                           :field/optional false}]})
+        catalogue-item (test-helpers/create-catalogue-item! {:form-id form-id})
+        application-id (test-helpers/create-application! {:actor "alice" :catalogue-item-ids [catalogue-item]})
+        client-id (str (random-uuid))]
+    (with-redefs [rems.config/env (assoc rems.config/env :enable-multi-user-editing false)]
+      (testing "with feature flag off"
+        (log-test/with-log
+          (is (response-is-not-implemented? (get-long-poll application-id "alice" client-id)))
+          (is (log-test/logged? "rems.api" :error #"Multi-user editing is not enabled.")
+              (log-test/the-log)))
+        (log-test/with-log
+          (is (response-is-not-implemented? (post-focus application-id "alice" client-id form-id "fld1")))
+          (is (log-test/logged? "rems.api" :error #"Multi-user editing is not enabled.")
+              (log-test/the-log)))
+        (is (empty? (:clients @rems.subscriptions/subscribers-a))
+            "no client is registered")
+        (testing "saving a draft still works"
+          (is (match? {:success true}
+                      (-> (request :post "/api/applications/save-draft")
+                          (authenticate test-data/+test-api-key+ "alice")
+                          (json-body {:application-id application-id
+                                      :field-values [{:form form-id :field "fld1" :value "hello"}]})
+                          handler
+                          read-ok-body))))))))

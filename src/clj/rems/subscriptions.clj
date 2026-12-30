@@ -10,9 +10,16 @@
             [rems.db.users :as users]
             [rems.util])
   (:import [java.util.concurrent ArrayBlockingQueue TimeUnit]
-           [org.joda.time Period]))
+           [org.joda.time Period]
+           [rems NotImplementedException]))
 
 (def subscribers-a (atom {}))
+
+(defn check-enabled!
+  "Throw HTTP 501 when multi-user editing is not enabled."
+  []
+  (when-not (:enable-multi-user-editing env)
+    (throw (NotImplementedException. "Multi-user editing is not enabled."))))
 
 (defn- application-subscribers-timeout!
   "Check which subscriptions have timed out and remove them."
@@ -35,25 +42,26 @@
 (defn notify-update
   "Notifies any possibly listening clients the application state has changed."
   [message]
-  (when-let [application-id (get-in message [:application-update :application :application/id])]
-    (let [{:keys [clients]} @subscribers-a]
-      (doseq [[client-id {{userid :userid} :user
-                          ^ArrayBlockingQueue q :queue
-                          :as client-state}] clients
-              :when (= (:application-id client-state) application-id)
-              :when (not (and (= client-id context/*client-id*)
-                              (= userid (:userid context/*user*))))
-              :when q]
-        (locking q
-          (when-not (some (comp :full-reload :application-update) q)
+  (when (:enable-multi-user-editing env)
+    (when-let [application-id (get-in message [:application-update :application :application/id])]
+      (let [{:keys [clients]} @subscribers-a]
+        (doseq [[client-id {{userid :userid} :user
+                            ^ArrayBlockingQueue q :queue
+                            :as client-state}] clients
+                :when (= (:application-id client-state) application-id)
+                :when (not (and (= client-id context/*client-id*)
+                                (= userid (:userid context/*user*))))
+                :when q]
+          (locking q
+            (when-not (some (comp :full-reload :application-update) q)
             ;; we only `offer` a value so that we don't block
-            (when-not (.offer q message)
+              (when-not (.offer q message)
               ;; `.offer` returns false if the queue has become full.
               ;; Clear the queue and tell the client to issue a full reload to get
               ;; the current application state.
-              (log/info "Queue capacity exceeded." {:userid userid :client-id client-id :queue-size (.size q)})
-              (.clear q)
-              (.offer q {:application-update {:full-reload true}}))))))))
+                (log/info "Queue capacity exceeded." {:userid userid :client-id client-id :queue-size (.size q)})
+                (.clear q)
+                (.offer q {:application-update {:full-reload true}})))))))))
 
 (defn get-application-subscribed-clients
   "Calculate visible `subscribers` for given `application-id`."

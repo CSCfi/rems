@@ -201,6 +201,21 @@ REMS can be configured to delete applications after a set period of time has pas
 
 REMS has a shopping cart feature which allows bundling multiple resources into single application. Shopping cart is enabled by default, and it can be enabled or disabled using the `:enable-cart` key in your `config.edn`. See [config-defaults.edn](https://github.com/CSCfi/rems/blob/master/resources/config-defaults.edn) for details.
 
+## Multi-user editing
+
+When several users have the same application open, REMS can show who else is viewing it, lock the field another user is editing, and update the form when somebody saves. Enable this feature with the `:enable-multi-user-editing` key in `config.edn`.
+
+By default only the applicant can edit an application. To let members edit too, add `:application.command/save-draft` to `:member-created-permissions`:
+
+```clojure
+ :enable-multi-user-editing true
+ :member-created-permissions [:application.command/accept-licenses
+                              :application.command/copy-as-new
+                              :application.command/save-draft]
+```
+
+See [config-defaults.edn](https://github.com/CSCfi/rems/blob/master/resources/config-defaults.edn) for the other `:multi-user-editing-*` settings.
+
 ## Attachment Malware Scanning
 
 REMS can be configured to automatically scan user uploaded files for malware. 

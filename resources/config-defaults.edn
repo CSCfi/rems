@@ -374,6 +374,12 @@
 
  ;; Multi-user editing settings
  ;;
+ ;; Whether users see each other's presence, focused field and saved changes while they have the same application open.
+ ;;
+ ;; NB: by default a member can't edit the application. To let members edit,
+ ;; add `:application.command/save-draft` to `:member-created-permissions`.
+ :enable-multi-user-editing false
+
  ;; How long to wait until inactive user's subscription is removed, and focus on form fields released
  ;; See https://en.wikipedia.org/wiki/ISO_8601#Durations for duration formatting reference.
  :multi-user-editing-client-timeout "PT1m"

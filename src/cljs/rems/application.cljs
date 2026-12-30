@@ -699,7 +699,6 @@
   to limit re-rendering and improve performance."
   [field]
   (let [client-id (:client-id field)
-        _ (assert client-id)
         application-id (:application-id field)
         _ (assert application-id)
         form-id (:form/id field)
@@ -714,7 +713,9 @@
         depended-field-id (form/field-depends-on-field field)
         depended-value (when depended-field-id
                          {depended-field-id @(rf/subscribe [::get-field-value form-id depended-field-id])})
-        focus-update (debounce #(rf/dispatch [::set-application-focus client-id application-id %1 %2]) 1000)
+        focus-update (if client-id
+                       (debounce #(rf/dispatch [::set-application-focus client-id application-id %1 %2]) 1000)
+                       (constantly nil))
         set-field-value #(rf/dispatch [::set-field-value form-id field-id %])]
 
     (when (and (form/field-visible? field depended-value)
