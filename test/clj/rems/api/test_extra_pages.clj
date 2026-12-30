@@ -1,15 +1,12 @@
 (ns ^:integration rems.api.test-extra-pages
   (:require [clojure.test :refer :all]
-            [rems.service.test-data :as test-data]
             [rems.api.testing :refer :all]
             [rems.handler :refer [handler]]
             [ring.mock.request :refer :all]))
 
-(use-fixtures :each api-fixture)
+(use-fixtures :each api-and-users-fixture)
 
 (deftest extra-pages-api-test
-  (test-data/create-test-api-key!)
-  (test-data/create-test-users-and-roles!)
   (with-redefs [rems.config/env (assoc rems.config/env
                                        :extra-pages [{:id "test"
                                                       :filename "test-en.md"

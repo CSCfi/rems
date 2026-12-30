@@ -11,6 +11,7 @@
             rems.common.util
             rems.common.test-util
             rems.flash-message
+            rems.test-application
             rems.test-fields
             rems.test-table
             rems.test-util
@@ -27,6 +28,7 @@
            'rems.common.util
            'rems.common.test-util
            'rems.flash-message
+           'rems.test-application
            'rems.test-fields
            'rems.test-table
            'rems.test-util

@@ -10,7 +10,7 @@
 
 (use-fixtures
   :each
-  api-fixture)
+  api-and-users-fixture)
 
 (defn- create-application-in-review! []
   (let [app-id (test-helpers/create-application! {:actor "alice"})]
@@ -32,8 +32,6 @@
                             :actor "alice"})))
 
 (deftest test-send-handler-reminder
-  (test-data/create-test-api-key!)
-  (test-data/create-test-users-and-roles!)
   (create-application-in-progress!)
   (testing "sends emails"
     (let [outbox-emails (atom [])]
@@ -58,8 +56,6 @@
       (is (logged-in? response)))))
 
 (deftest test-send-reviewer-reminder
-  (test-data/create-test-api-key!)
-  (test-data/create-test-users-and-roles!)
   (create-application-in-review!)
 
   (testing "sends emails"
@@ -84,8 +80,6 @@
       (is (logged-in? response)))))
 
 (deftest test-send-reminders
-  (test-data/create-test-api-key!)
-  (test-data/create-test-users-and-roles!)
   (create-application-in-review!)
   (create-application-in-progress!)
 

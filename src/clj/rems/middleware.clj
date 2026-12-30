@@ -300,6 +300,15 @@
       (assoc-in [:session :store] session-store)
       (assoc-in [:params :multipart] {:store (rems.multipart/size-limiting-temp-file-store {:max-size (:attachment-max-size env) :expires-in 3600})})))
 
+(defn wrap-client-id
+  "Bind `context/*client-id*` to the user's browser tab id for multi-user editing"
+  [handler]
+  (fn [request]
+    (binding [context/*client-id* (when (:enable-multi-user-editing env)
+                                    (some-> (get-in request [:headers "x-rems-client-id"])
+                                            parse-uuid))]
+      (handler request))))
+
 (defn wrap-base [handler]
   (-> handler
       ((if (:dev env) wrap-dev identity))
@@ -316,4 +325,5 @@
       (wrap-defaults (wrap-defaults-settings))
       wrap-cache-control
       wrap-internal-error
-      wrap-request-context))
+      wrap-request-context
+      wrap-client-id))
