@@ -34,8 +34,9 @@
             [rems.application-list :as application-list]
             [rems.administration.duo :refer [duo-field duo-info-field]]
             [rems.common.application-util :refer [accepted-licenses? can-see-everything? form-fields-editable? get-member-name is-handler? is-handling-user?]]
-            [rems.common.attachment-util :as attachment-util]
-            [rems.atoms :as atoms :refer [external-link file-download info-field readonly-checkbox document-title success-symbol make-empty-symbol]]
+            [rems.attachment]
+            [rems.atoms :as atoms :refer [document-title external-link file-download info-field make-empty-symbol readonly-checkbox success-symbol]]
+            [rems.common.atoms :refer [nbsp]]
             [rems.common.catalogue-util :refer [catalogue-item-more-info-url]]
             [rems.collapsible :as collapsible]
             [rems.common.form :as form]
@@ -477,20 +478,10 @@
                            (rf/dispatch [::save-application description #(rf/dispatch [::set-attachment-status form-id field-id :success])])))
               :error-handler (fn [response]
                                (rf/dispatch [::set-attachment-status form-id field-id :error])
-                               (cond (= 413 (:status response))
-                                     (flash-message/show-default-error! :actions description
-                                                                        [:div
-                                                                         [:p [text :t.form/too-large-attachment]]
-                                                                         [:p (str file-name " " (format-file-size file-size))]
-                                                                         [:p [text-format :t.form/attachment-max-size (format-file-size (:attachment-max-size @rems.globals/config))]]])
-
-                                     (= 415 (:status response))
-                                     (flash-message/show-default-error! :actions description
-                                                                        [:div
-                                                                         [:p [text :t.form/invalid-attachment]]
-                                                                         [:p [text-format :t.form/upload-extensions attachment-util/allowed-extensions-string]]])
-
-                                     :else ((flash-message/default-error-handler :actions description) response)))})))
+                               (-> (rems.attachment/upload-error-handler :actions description
+                                                                         {:file-name file-name
+                                                                          :file-size file-size})
+                                   (apply [response])))})))
   {})
 
 (rf/reg-event-fx ::save-attachment save-attachment)
@@ -568,7 +559,7 @@
     [:a.btn.btn-secondary
      {:href (str "/api/applications/" (:application/id application) "/attachments?all=false")
       :target :_blank}
-     [file-download] " " (text :t.form/attachments-as-zip)]))
+     [file-download] nbsp (text :t.form/attachments-as-zip)]))
 
 (defn- link-license [license]
   (let [title (localized (:license/title license))
@@ -592,7 +583,7 @@
                   "/license-attachment/" (:license/id license)
                   "/" (name @rems.config/current-language))]
     [:a.license-title {:href link :target :_blank}
-     title " " [file-download]]))
+     [file-download] nbsp title]))
 
 (defn license-field [application license show-accepted-licenses?]
   [:div.license.flex-row.d-flex
