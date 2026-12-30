@@ -16,7 +16,8 @@
             [rems.handler :refer [handler]]
             [rems.service.test-data :as test-data]
             [rems.subscriptions]
-            [ring.mock.request :refer [json-body request]]))
+            [ring.mock.request :refer [json-body request]])
+  (:import [rems NotImplementedException]))
 
 
 (use-fixtures
@@ -214,11 +215,11 @@
       (testing "with feature flag off"
         (log-test/with-log
           (is (response-is-not-implemented? (get-long-poll application-id "alice" client-id)))
-          (is (log-test/logged? "rems.api" :error #"Multi-user editing is not enabled.")
+          (is (log-test/logged? "rems.api" :error NotImplementedException #"Multi-user editing is not enabled.")
               (log-test/the-log)))
         (log-test/with-log
           (is (response-is-not-implemented? (post-focus application-id "alice" client-id form-id "fld1")))
-          (is (log-test/logged? "rems.api" :error #"Multi-user editing is not enabled.")
+          (is (log-test/matches "rems.api" :error NotImplementedException #"Multi-user editing is not enabled.")
               (log-test/the-log)))
         (is (empty? (:clients @rems.subscriptions/subscribers-a))
             "no client is registered")
